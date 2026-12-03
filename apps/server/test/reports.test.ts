@@ -5,7 +5,8 @@
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { REPORT_CODES, type DashboardDto, type ExcelFileDto, type ListItemDto, type ReportDto, type ReportsIndexDto } from "@alyassir/shared";
+import { businessDay } from "@alyassir/domain";
+import { REPORT_CODES, type DashboardDto, type ExcelFileDto, type ListItemDto, type RemittanceCandidateDto, type ReportDto, type ReportsIndexDto } from "@alyassir/shared";
 import { MANAGER, createEmployee, startApp, type TestApp } from "./harness";
 import { createClient, createVehicle, mustCreatePolicy, receiveDrawer, setupCatalog, type Setup } from "./fixtures";
 import ar from "../../../packages/i18n/src/ar.json";
@@ -144,7 +145,7 @@ describe("reports (SPEC 19)", () => {
     expect(index.reports.map((r) => r.code)).toEqual(["payments", "dues", "expenses", "collections"]);
     expect(index.canExport).toBe(false);
     expect((await report("payments", {}, rep)).status).toBe(200);
-    for (const code of ["clients", "accounts", "movements", "insurer_withdrawals", "audit", "user_activity", "messages"]) {
+    for (const code of ["clients", "accounts", "movements", "insurer_withdrawals", "insurer_remittance", "audit", "user_activity", "messages"]) {
       expect((await report(code, {}, rep)).status, code).toBe(403);
     }
     expect((await t.call("POST", "/api/reports/payments/excel", { token: rep, body: { language: "ar" } })).status).toBe(403);
@@ -156,9 +157,11 @@ describe("reports (SPEC 19)", () => {
     const asked = (await report("movements", { account: "bank" }, drawer)).body as ReportDto;
     expect(asked.rows.every((r) => r.account === ar.finance.accounts.drawer)).toBe(true);
     expect((await report("insurer_withdrawals", {}, drawer)).status).toBe(403);
+    expect((await report("insurer_remittance", {}, drawer)).status).toBe(403);
 
     const sup = await employee("suprep", ["reports.view", "sup.transfers"], true);
     expect((await report("insurer_withdrawals", {}, sup)).status).toBe(200);
+    expect((await report("insurer_remittance", {}, sup)).status).toBe(200);
     expect(((await report("accounts", {}, sup)).body as ReportDto).rows).toHaveLength(3);
     expect((await report("audit", {}, sup)).status).toBe(403);
   });
@@ -214,5 +217,42 @@ describe("no trace of the safe or the bank in the reports (review 03/11/2026)", 
     expect(((await report("movements", { account: "drawer" })).body as ReportDto).rows.map((r) => r.kind)).toContain(ar.cash.kinds.transfer_out);
     expect(((await report("expenses", {}, viewer)).body as ReportDto).rows.some((r) => r.account === ar.finance.accounts.bank)).toBe(false);
     expect(((await report("expenses")).body as ReportDto).rows.some((r) => r.account === ar.finance.accounts.bank)).toBe(true);
+  });
+});
+
+describe("the responsible and the payments to insurers in the reports (owner decisions 03/12/2026)", () => {
+  it("dues: who answers for each debt, and a filter by them", async () => {
+    const ahmed = await createClient(t, manager);
+    const youssef = await createClient(t, manager);
+    const p = await mustCreatePolicy(t, manager, s, youssef, [await createVehicle(t, manager, youssef)], { totalAmountCents: 300_000, responsibleClientId: ahmed });
+    const index = (await t.call("GET", "/api/reports", { token: manager })).body as ReportsIndexDto;
+    expect(index.responsibles.map((r) => r.id)).toEqual([ahmed]);
+    const r = (await report("dues", { responsibleClientId: ahmed })).body as ReportDto;
+    expect(r.rows.map((x) => x.policyNumber)).toEqual([p.policyNumber]);
+    expect(r.rows[0]?.responsible).toBeTruthy();
+    expect(r.totals.remaining).toBe(300_000);
+    expect(r.subtitle).toContain(ar.reports.filters.responsible);
+  });
+
+  it("policies and payments to insurers: covered or not yet, with the payment's date, month and reference", async () => {
+    const month = businessDay(new Date()).slice(0, 7);
+    const before = (await report("insurer_remittance", { status: "uncovered" })).body as ReportDto;
+    expect(before.rows.length).toBeGreaterThanOrEqual(5);
+    expect(before.rows[0]?.remittance).toBe(ar.reports.remittanceStatus.uncovered);
+    const list = (await t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${s.rma}&month=${month}`, { token: manager })).body as RemittanceCandidateDto[];
+    const two = list.slice(0, 2);
+    const pay = await t.call("POST", "/api/accounts/insurer-payments", {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), insurerId: s.rma, account: "drawer", amountCents: 10_000, reference: "VIR-REP", coversMonth: month, periodIds: two.map((c) => c.periodId) },
+    });
+    expect(pay.status).toBe(200);
+    const covered = (await report("insurer_remittance", { status: "covered" })).body as ReportDto;
+    expect(covered.rows.map((r) => r.policyNumber).sort()).toEqual(two.map((c) => c.policyNumber).sort());
+    expect(covered.rows[0]).toMatchObject({ remittance: ar.reports.remittanceStatus.covered, month, reference: "VIR-REP" });
+    expect(covered.totals.amount).toBe(two.reduce((n, c) => n + c.totalAmountCents, 0));
+    expect(((await report("insurer_remittance", { status: "uncovered" })).body as ReportDto).rows).toHaveLength(before.rows.length - 2);
+    expect(((await report("insurer_remittance", { insurerId: s.other })).body as ReportDto).rows).toHaveLength(0);
+    const paid = (await report("insurer_withdrawals")).body as ReportDto;
+    expect(paid.rows.find((r) => r.reference === "VIR-REP")).toMatchObject({ month, periods: 2 });
   });
 });

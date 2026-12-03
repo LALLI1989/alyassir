@@ -133,6 +133,29 @@ describe("contact log and WhatsApp (SPEC 18.3, 18.4)", () => {
     expect(log.map((l) => [l.kind, l.templateCode, l.language])).toEqual([["whatsapp", "renewal", "ar"], ["whatsapp", "payment", "fr"]]);
   });
 
+  it("to the client who answers for the debt: his number, kept in the debtor's file (owner decision 03/12/2026)", async () => {
+    const friend = await createClient(t, manager, { phone: "0677889900" });
+    const { client, policy } = await insured({ totalAmountCents: 300_000, responsibleClientId: friend });
+    const res = await t.call("POST", "/api/contacts/whatsapp", { token: manager, body: { clientId: client, policyId: policy.id, template: "responsible", language: "fr", toResponsible: true } });
+    expect(res.status).toBe(201);
+    expect(res.body.phone).toBe("212677889900");
+    expect(res.body.text).toContain(policy.policyNumber);
+    expect(res.body.text).toContain(`${formatCents(300_000)} MAD`);
+    const log = (await t.call("GET", `/api/contacts/client/${client}`, { token: manager })).body as ContactDto[];
+    expect(log[0]).toMatchObject({ kind: "whatsapp", templateCode: "responsible", language: "fr" });
+    expect(log[0]?.note.startsWith("→ ")).toBe(true);
+    expect((await t.call("GET", `/api/contacts/client/${friend}`, { token: manager })).body).toEqual([]);
+    // A policy nobody answers for: nothing to send.
+    const other = await insured();
+    const none = await t.call("POST", "/api/contacts/whatsapp", { token: manager, body: { clientId: other.client, policyId: other.policy.id, template: "responsible", language: "ar", toResponsible: true } });
+    expect(none.status).toBe(404);
+    // The open debt in the reminders names who answers for it.
+    await ownerQuery(t.db, "UPDATE debts SET debt_date = '2020-01-01' WHERE policy_id = $1", [policy.id]);
+    const r = (await t.call("GET", "/api/reminders", { token: manager })).body as RemindersDto;
+    const line = r.groups.find((g) => g.kind === "debt_open")?.items.find((i) => i.policyId === policy.id);
+    expect(line?.responsibleName).toBeTruthy();
+  });
+
   it("the manager edits the templates; nobody else", async () => {
     const list = (await t.call("GET", "/api/contacts/templates", { token: manager })).body;
     const renewal = list.find((x: { code: string }) => x.code === "renewal");

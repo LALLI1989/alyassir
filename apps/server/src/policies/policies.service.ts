@@ -99,6 +99,19 @@ export class PoliciesService {
     return row;
   }
 
+  /**
+   * The client who answers for the debt (owner decision 03/12/2026): a registered client, not
+   * archived, other than the policy holder. Follow-up only. Returns the id to store, or null.
+   */
+  private async responsible(tx: Tx, responsibleClientId: string | null, holderId: string): Promise<string | null> {
+    if (!responsibleClientId) return null;
+    if (responsibleClientId === holderId) throw new ApiException("VALIDATION", { fields: { responsibleClientId: "responsible_same_client" } });
+    const [c] = await tx.select({ id: schema.clients.id, archivedAt: schema.clients.archivedAt }).from(schema.clients).where(eq(schema.clients.id, responsibleClientId));
+    if (!c) throw new ApiException("NOT_FOUND");
+    if (c.archivedAt) throw new ApiException("ARCHIVED");
+    return c.id;
+  }
+
   /** Start = today for a new policy (SPEC 11.1); end computed from the duration unless typed. */
   async datesPreview(coverageDurationId: string, startDate: string | null): Promise<DatesPreviewDto> {
     const start = startDate ?? this.today();
@@ -203,6 +216,7 @@ export class PoliciesService {
       if (input.isFleet && !type.supportsFleet) throw new ApiException("FLEET_NOT_SUPPORTED");
       this.checkVehicleCount(type.requiresVehicle, input.isFleet, input.vehicles.length);
       await this.checkVehicles(tx, client.id, input.vehicles, today);
+      const responsibleClientId = await this.responsible(tx, input.responsibleClientId, client.id);
 
       let fleetId: string | null = null;
       if (input.isFleet) {
@@ -221,6 +235,7 @@ export class PoliciesService {
           insuranceTypeId: type.id,
           fleetId,
           origin: "new_issue",
+          responsibleClientId,
           createdBy: userId,
         })
         .returning();
@@ -390,6 +405,8 @@ export class PoliciesService {
           insuranceTypeId: type.id,
           fleetId: old.fleetId,
           replacesPolicyId: old.id,
+          // The client who answers for the debt follows the policy that replaces it (03/12/2026).
+          responsibleClientId: old.responsibleClientId,
           origin: "policy_change",
           createdBy: user.id,
         })
@@ -500,6 +517,10 @@ export class PoliciesService {
         if (last.validityStatus !== "active") throw new ApiException("POLICY_CLOSED");
 
         const policyChanges: Partial<typeof schema.policies.$inferInsert> = {};
+        // The client who answers for the debt: follow-up only, so not locked after 48 hours (03/12/2026).
+        if (input.responsibleClientId !== undefined && input.responsibleClientId !== policy.responsibleClientId) {
+          policyChanges.responsibleClientId = await this.responsible(tx, input.responsibleClientId, policy.clientId);
+        }
         if (input.policyNumber !== undefined && normalizeDocumentNumber(input.policyNumber) !== policy.numberNormalized) {
           policyChanges.policyNumber = input.policyNumber.trim().toUpperCase();
           policyChanges.numberNormalized = normalizeDocumentNumber(input.policyNumber);
@@ -558,6 +579,7 @@ export class PoliciesService {
             endDate: last.endDate,
             months: last.months,
             totalAmountCents: last.totalAmountCents,
+            responsibleClientId: policy.responsibleClientId,
           },
           after: { ...policyChanges, ...periodChanges },
           reason: input.reason || null,

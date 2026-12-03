@@ -106,10 +106,23 @@ export class ContactsService {
   }
 
   /** The message filled by the server (names, plate, dates, amounts) and the wa.me link. */
-  async whatsapp(user: AuthUser, input: { clientId: string; policyId: string | null; template: string; language: "ar" | "fr" }): Promise<WhatsappLinkDto> {
+  async whatsapp(
+    user: AuthUser,
+    input: { clientId: string; policyId: string | null; template: string; language: "ar" | "fr"; toResponsible?: boolean },
+  ): Promise<WhatsappLinkDto> {
     const db = this.database.db;
     const client = await this.requireClient(db, input.clientId, input.policyId);
-    const phone = toWhatsappNumber(client.phone);
+    // To the client who answers for this policy's debt (owner decision 03/12/2026).
+    let responsible: typeof client | null = null;
+    if (input.toResponsible) {
+      if (!input.policyId) throw new ApiException("VALIDATION", { fields: { policyId: "required" } });
+      const [p] = await db.select({ rid: schema.policies.responsibleClientId }).from(schema.policies).where(eq(schema.policies.id, input.policyId));
+      if (!p?.rid) throw new ApiException("NOT_FOUND");
+      const [r] = await db.select().from(schema.clients).where(eq(schema.clients.id, p.rid));
+      if (!r) throw new ApiException("NOT_FOUND");
+      responsible = r;
+    }
+    const phone = toWhatsappNumber((responsible ?? client).phone);
     if (!phone) throw new ApiException("NO_PHONE");
     const [template] = await db.select().from(schema.whatsappTemplates).where(eq(schema.whatsappTemplates.code, input.template));
     if (!template) throw new ApiException("NOT_FOUND");
@@ -124,8 +137,10 @@ export class ContactsService {
     const policy = policyRes.rows[0];
     const remaining = await clientRemaining(db, client.id, input.policyId);
     const name = client.kind === "company" && client.companyName ? client.companyName : client.fullName;
+    const responsibleName = responsible ? (responsible.kind === "company" && responsible.companyName ? responsible.companyName : responsible.fullName) : "";
     const text = renderTemplate(input.language === "ar" ? template.bodyAr : template.bodyFr, {
       client: name,
+      responsible: responsibleName,
       policy: policy?.policy_number ?? "",
       plate: policy?.plate ?? "",
       end_date: day(policy?.end_date),
@@ -137,7 +152,8 @@ export class ContactsService {
       kind: "whatsapp",
       templateCode: template.code,
       language: input.language,
-      note: text.slice(0, 1000),
+      // Kept in the policy holder's file; a message sent to the responsible client says so.
+      note: (responsible ? `→ ${responsibleName}: ${text}` : text).slice(0, 1000),
       createdBy: user.id,
     });
     this.realtime.notifyAll("contacts");

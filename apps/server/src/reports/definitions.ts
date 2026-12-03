@@ -1,5 +1,5 @@
 /**
- * The 16 reports of SPEC 19: who may open each one, its filters, its columns and its query.
+ * The reports of SPEC 19 (plus "insurer_remittance", 03/12/2026): who may open each one, its filters, its columns and its query.
  * Every query reads only; amounts stay integer cents. No commissions, profits or insurer debts.
  */
 import { sql, type SQL } from "drizzle-orm";
@@ -152,7 +152,7 @@ export const REPORTS: ReportDef[] = [
     code: "dues",
     // Instalments need "payments: view", debts "debts: view" (as the reminders do).
     allowed: (v) => v.can("reports.view") && (v.can("payments.view") || v.can("debts.view")),
-    filters: ["period", "insurer", "status"],
+    filters: ["period", "insurer", "status", "responsible"],
     statuses: { prefix: "reports.dueStatus", values: ["open", "settled"] },
     columns: [
       { key: "date", type: "date" },
@@ -172,6 +172,8 @@ export const REPORTS: ReportDef[] = [
         type: "text",
         format: (v, lang) => (v.startsWith("debt:") ? word(lang, "finance.debtStatus", v.slice(5)) : word(lang, "finance.instalmentStatus", v.replace(/^instalment:/, ""))),
       },
+      // The client who answers for the debt (owner decision 03/12/2026).
+      { key: "responsible", type: "text" },
     ],
     query: (q) => {
       const parts: SQL[] = [];
@@ -179,20 +181,22 @@ export const REPORTS: ReportDef[] = [
         parts.push(sql`
           SELECT i.due_date AS d, 'instalment' AS kind, ${CLIENT} AS client, p.policy_number AS "policyNumber", i.seq::text AS detail,
             i.amount_cents AS amount, i.paid_cents AS paid, CASE WHEN i.status IN ('pending', 'partial') THEN i.amount_cents - i.paid_cents ELSE 0 END AS remaining,
-            'instalment:' || i.status AS status, i.status IN ('pending', 'partial') AS open, p.insurer_id
+            'instalment:' || i.status AS status, i.status IN ('pending', 'partial') AS open, p.insurer_id, p.responsible_client_id AS rid
           FROM installments i JOIN policies p ON p.id = i.policy_id JOIN clients c ON c.id = p.client_id`);
       if (q.seen.can("debts.view"))
         parts.push(sql`
           SELECT d.debt_date AS d, 'debt' AS kind, ${CLIENT} AS client, p.policy_number AS "policyNumber", 'source:' || d.source AS detail,
             d.amount_cents AS amount, d.paid_cents AS paid, CASE WHEN d.status = 'open' THEN d.amount_cents - d.paid_cents - d.written_off_cents ELSE 0 END AS remaining,
-            'debt:' || d.status AS status, d.status = 'open' AS open, p.insurer_id
+            'debt:' || d.status AS status, d.status = 'open' AS open, p.insurer_id, p.responsible_client_id AS rid
           FROM debts d JOIN clients c ON c.id = d.client_id LEFT JOIN policies p ON p.id = d.policy_id`);
       return sql`
-        SELECT ${DAY("x.d")} AS date, x.kind, x.client, x."policyNumber", x.detail, x.amount, x.paid, x.remaining, x.status
+        SELECT ${DAY("x.d")} AS date, x.kind, x.client, x."policyNumber", x.detail, x.amount, x.paid, x.remaining, x.status,
+          (SELECT CASE WHEN rc.kind = 'company' AND rc.company_name IS NOT NULL THEN rc.company_name ELSE rc.full_name END FROM clients rc WHERE rc.id = x.rid) AS responsible
         FROM (${sql.join(parts, sql` UNION ALL `)}) x
         WHERE ${where([
           between(sql`x.d`, q),
           q.req.insurerId && sql`x.insurer_id = ${q.req.insurerId}`,
+          q.req.responsibleClientId && sql`x.rid = ${q.req.responsibleClientId}`,
           q.req.status === "open" && sql`x.open`,
           q.req.status === "settled" && sql`NOT x.open`,
         ])}
@@ -259,21 +263,26 @@ export const REPORTS: ReportDef[] = [
       { key: "account", type: "text", words: "finance.accounts" },
       { key: "amount", type: "money", total: true },
       { key: "reference", type: "code" },
+      // Owner decision 03/12/2026: the month a payment covers and how many policy periods it names.
+      { key: "month", type: "text" },
+      { key: "periods", type: "number" },
       { key: "user", type: "text" },
       { key: "note", type: "text" },
     ],
     // A reverse movement is shown with a negative amount, so the total is what really went out.
     query: (q) => sql`
-      SELECT ${DAY("x.d")} AS date, x.kind, x.party, x.account, x.amount, x.reference, u.display_name AS "user", x.note
+      SELECT ${DAY("x.d")} AS date, x.kind, x.party, x.account, x.amount, x.reference, x.month, x.periods, u.display_name AS "user", x.note
       FROM (
         SELECT ip.business_date AS d, 'insurer' AS kind, 'name:' || i.name AS party, ip.account_code AS account,
           CASE WHEN ip.reverses_id IS NULL THEN ip.amount_cents ELSE -ip.amount_cents END AS amount,
-          ip.reference, ip.created_by, coalesce(ip.reason, ip.note) AS note, ip.insurer_id, ip.created_at
+          ip.reference, ip.created_by, coalesce(ip.reason, ip.note) AS note, ip.insurer_id, ip.created_at,
+          to_char(ip.covers_month, 'YYYY-MM') AS month,
+          CASE WHEN ip.reverses_id IS NULL THEN (SELECT count(*) FROM insurer_payment_periods l WHERE l.insurer_payment_id = ip.id)::int END AS periods
         FROM insurer_payments ip JOIN insurers i ON i.id = ip.insurer_id
         UNION ALL
         SELECT w.business_date, 'withdrawal', coalesce('code:' || wr.code, 'name:' || wr.name), 'bank',
           CASE WHEN w.reverses_id IS NULL THEN w.amount_cents ELSE -w.amount_cents END,
-          w.reference, w.created_by, coalesce(w.reason, w.explanation), NULL::uuid, w.created_at
+          w.reference, w.created_by, coalesce(w.reason, w.explanation), NULL::uuid, w.created_at, NULL::text, NULL::int
         FROM bank_withdrawals w JOIN withdrawal_reasons wr ON wr.id = w.reason_id
       ) x LEFT JOIN users u ON u.id = x.created_by
       WHERE ${where([
@@ -282,6 +291,50 @@ export const REPORTS: ReportDef[] = [
         q.req.account && sql`x.account = ${q.req.account}`,
       ])}
       ORDER BY x.d, x.created_at LIMIT ${q.limit}`,
+  },
+  {
+    // Owner decision 03/12/2026: which policy periods a payment to the insurer covers, and which not
+    // yet. Follow-up only: nothing here says what the agency owes the insurer.
+    code: "insurer_remittance",
+    allowed: (v) => v.can("reports.view") && v.vault,
+    filters: ["period", "insurer", "status"],
+    statuses: { prefix: "reports.remittanceStatus", values: ["covered", "uncovered"] },
+    columns: [
+      { key: "startDate", type: "date" },
+      { key: "insurer", type: "text" },
+      { key: "policyNumber", type: "code" },
+      { key: "client", type: "text" },
+      { key: "amount", type: "money", total: true },
+      { key: "validity", type: "text", words: "policies.validities" },
+      { key: "remittance", type: "text", words: "reports.remittanceStatus" },
+      { key: "paidOn", type: "date" },
+      { key: "month", type: "text" },
+      { key: "reference", type: "code" },
+    ],
+    query: (q) => sql`
+      SELECT ${DAY("pp.start_date")} AS "startDate", i.name AS insurer, p.policy_number AS "policyNumber", ${CLIENT} AS client,
+        pp.total_amount_cents AS amount,
+        CASE WHEN pp.validity_status <> 'active' THEN pp.validity_status WHEN pp.end_date < ${q.today}::date THEN 'expired' ELSE 'active' END AS validity,
+        CASE WHEN pay.id IS NULL THEN 'uncovered' ELSE 'covered' END AS remittance,
+        ${DAY("pay.business_date")} AS "paidOn", to_char(pay.covers_month, 'YYYY-MM') AS month, pay.reference
+      FROM policy_periods pp
+      JOIN policies p ON p.id = pp.policy_id
+      JOIN clients c ON c.id = p.client_id
+      JOIN insurers i ON i.id = p.insurer_id
+      LEFT JOIN LATERAL (
+        SELECT rip.id, rip.business_date, rip.covers_month, rip.reference
+        FROM insurer_payment_periods rl JOIN insurer_payments rip ON rip.id = rl.insurer_payment_id
+        WHERE rl.period_id = pp.id AND rip.reverses_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM insurer_payments rx WHERE rx.reverses_id = rip.id)
+        LIMIT 1
+      ) pay ON true
+      WHERE ${where([
+        between(sql`pp.start_date`, q),
+        q.req.insurerId && sql`p.insurer_id = ${q.req.insurerId}`,
+        q.req.status === "covered" && sql`pay.id IS NOT NULL`,
+        q.req.status === "uncovered" && sql`pay.id IS NULL`,
+      ])}
+      ORDER BY pp.start_date, p.policy_number, pp.seq LIMIT ${q.limit}`,
   },
   {
     code: "expenses",

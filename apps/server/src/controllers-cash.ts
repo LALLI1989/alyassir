@@ -16,6 +16,7 @@ import {
   listItemArchiveSchema,
   listItemSchema,
   movementSearchSchema,
+  remittanceCandidatesSchema,
   reverseSchema,
   transferSchema,
   withdrawalSchema,
@@ -166,6 +167,20 @@ class CashAccountsController {
   @HttpCode(200)
   transfer(@Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
     return this.accounts.transfer(ctx, user, parse(transferSchema, body));
+  }
+
+  /** Periods a payment to an insurer may cover (owner decision 03/12/2026). */
+  @RequirePermission("sup.insurer_payments_withdrawals")
+  @Get("insurer-payments/candidates")
+  remittanceCandidates(@Query() query: unknown, @CurrentUser() user: AuthUser) {
+    return this.accounts.remittanceCandidates(user, parse(remittanceCandidatesSchema, query));
+  }
+
+  /** Which payment to the insurer covers each period of a policy: safe and bank viewers (checked in the service). */
+  @Authenticated()
+  @Get("remittance/:policyId")
+  policyRemittance(@Param("policyId", uuid) policyId: string, @CurrentUser() user: AuthUser) {
+    return this.accounts.policyRemittance(user, policyId);
   }
 
   @RequirePermission("sup.insurer_payments_withdrawals")

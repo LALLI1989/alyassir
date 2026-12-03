@@ -57,13 +57,16 @@ export class ReportsService {
       accounts: r.filters.includes("account") ? visibleAccounts(seen) : [],
     }));
     const db = this.database.db;
-    const [insurers, types, users] = await Promise.all([
+    const [insurers, types, users, responsibles] = await Promise.all([
       db.select({ id: schema.insurers.id, name: schema.insurers.name }).from(schema.insurers).orderBy(asc(schema.insurers.name)),
       db
         .select({ id: schema.insuranceTypes.id, insurerId: schema.insuranceTypes.insurerId, name: schema.insuranceTypes.name })
         .from(schema.insuranceTypes)
         .orderBy(asc(schema.insuranceTypes.name)),
       db.select({ id: schema.users.id, name: schema.users.displayName }).from(schema.users).where(isNull(schema.users.archivedAt)).orderBy(asc(schema.users.displayName)),
+      db.execute<{ id: string; name: string }>(sql`
+        SELECT c.id, CASE WHEN c.kind = 'company' AND c.company_name IS NOT NULL THEN c.company_name ELSE c.full_name END AS name
+        FROM clients c WHERE EXISTS (SELECT 1 FROM policies p WHERE p.responsible_client_id = c.id) ORDER BY 2`),
     ]);
     return {
       reports,
@@ -71,6 +74,7 @@ export class ReportsService {
       insurers,
       types,
       users,
+      responsibles: responsibles.rows.map((r) => ({ id: r.id, name: r.name })),
       defaultPeriod: periodRange("month", businessDay(new Date())),
     };
   }
@@ -133,6 +137,7 @@ export class ReportsService {
     if (req.account && def.filters.includes("account")) parts.push(`${tr(lang, "reports.filters.account")}: ${word(lang, "finance.accounts", req.account)}`);
     if (req.method && def.filters.includes("method")) parts.push(`${tr(lang, "reports.filters.method")}: ${word(lang, "finance.methods", req.method)}`);
     if (req.origin && def.filters.includes("origin")) parts.push(`${tr(lang, "reports.filters.origin")}: ${word(lang, "reports.origins", req.origin)}`);
+    if (req.responsibleClientId && def.filters.includes("responsible")) parts.push(`${tr(lang, "reports.filters.responsible")}: ${await name("clients", "full_name", req.responsibleClientId)}`);
     return parts.join(" · ");
   }
 }

@@ -3,7 +3,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { asc, eq, sql } from "drizzle-orm";
 import { schema, type AccountCode } from "@alyassir/db";
 import { businessDay, canSeeSafeAndBank, transferProblem } from "@alyassir/domain";
-import type { AccountDto, ListItemDto, MovementDto, MovementSearch, Page, PermissionCode } from "@alyassir/shared";
+import type { AccountDto, ListItemDto, MovementDto, MovementSearch, Page, PermissionCode, PolicyRemittanceDto, RemittanceCandidateDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import { AccessService } from "../common/access.service";
 import type { AuthUser, RequestContext } from "../common/context";
@@ -15,6 +15,18 @@ import { RealtimeService } from "../realtime/realtime.service";
 import { isHistorical, opDay } from "../common/clock";
 
 type Reversible = "transfer" | "insurer_payment" | "withdrawal";
+
+/**
+ * A policy period is covered by a payment to its insurer while that payment is not a reversal and has
+ * not been reversed (owner decision 03/12/2026). Expects the period as `pp`.
+ */
+const COVERED = sql`EXISTS (
+  SELECT 1 FROM insurer_payment_periods rl JOIN insurer_payments rip ON rip.id = rl.insurer_payment_id
+  WHERE rl.period_id = pp.id AND rip.reverses_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM insurer_payments rx WHERE rx.reverses_id = rip.id))`;
+
+/** The first day of the month after "2026-10": periods starting before it may be covered. */
+const monthEnd = (month: string) => sql`(${`${month}-01`}::date + interval '1 month')`;
 
 const POWER: Record<Reversible, PermissionCode> = {
   transfer: "sup.transfers",
@@ -72,7 +84,8 @@ export class AccountsService {
         ec.code AS cat_code, ec.name AS cat_name,
         tr.id AS tr_id, tr.from_account, tr.to_account, tr.reference AS tr_ref, tr.reverses_id AS tr_rev,
         EXISTS (SELECT 1 FROM transfers x WHERE x.reverses_id = tr.id) AS tr_reversed,
-        ip.id AS ip_id, ins.name AS insurer, ip.reference AS ip_ref, ip.reverses_id AS ip_rev,
+        ip.id AS ip_id, ins.name AS insurer, ip.reference AS ip_ref, ip.reverses_id AS ip_rev, to_char(ip.covers_month, 'YYYY-MM') AS ip_month,
+        (SELECT count(*) FROM insurer_payment_periods l WHERE l.insurer_payment_id = ip.id) AS ip_periods,
         EXISTS (SELECT 1 FROM insurer_payments x WHERE x.reverses_id = ip.id) AS ip_reversed,
         bw.id AS bw_id, wr.code AS wr_code, wr.name AS wr_name, bw.explanation, bw.reverses_id AS bw_rev,
         EXISTS (SELECT 1 FROM bank_withdrawals x WHERE x.reverses_id = bw.id) AS bw_reversed
@@ -99,7 +112,7 @@ export class AccountsService {
     const items: MovementDto[] = res.rows.map((r) => {
       let ref: MovementDto["ref"] = { type: "other" };
       if (r.tr_id) ref = { type: "transfer", id: String(r.tr_id), from: r.from_account as AccountCode, to: r.to_account as AccountCode, reference: String(r.tr_ref ?? ""), reversed: Boolean(r.tr_reversed), isReversal: r.tr_rev !== null };
-      else if (r.ip_id) ref = { type: "insurer_payment", id: String(r.ip_id), insurer: String(r.insurer ?? ""), reference: String(r.ip_ref ?? ""), reversed: Boolean(r.ip_reversed), isReversal: r.ip_rev !== null };
+      else if (r.ip_id) ref = { type: "insurer_payment", id: String(r.ip_id), insurer: String(r.insurer ?? ""), reference: String(r.ip_ref ?? ""), reversed: Boolean(r.ip_reversed), isReversal: r.ip_rev !== null, coversMonth: s(r.ip_month), periods: Number(r.ip_periods ?? 0) };
       else if (r.bw_id) ref = { type: "withdrawal", id: String(r.bw_id), reason: { code: s(r.wr_code), name: s(r.wr_name) }, explanation: String(r.explanation ?? ""), reversed: Boolean(r.bw_reversed), isReversal: r.bw_rev !== null };
       else if (r.cat_code !== null || r.cat_name !== null) ref = { type: "expense", category: { code: s(r.cat_code), name: s(r.cat_name) } };
       else if (r.refund_policy !== null) ref = { type: "refund", policyNumber: s(r.refund_policy) };
@@ -176,11 +189,72 @@ export class AccountsService {
     return this.balances(user);
   }
 
-  /** Payment to an insurer (SPEC 17.4): from the bank by default; the manager may choose drawer or safe. */
+  /**
+   * Policy periods of one insurer that a payment for `month` may cover (owner decision 03/12/2026):
+   * those starting in that month or before, not yet covered by a standing payment. Annulled and
+   * cancelled ones are listed too, marked: the agency may still owe the insurer for them.
+   */
+  async remittanceCandidates(user: AuthUser, q: { insurerId: string; month: string }): Promise<RemittanceCandidateDto[]> {
+    this.requireVault(user);
+    const res = await this.database.db.execute<Record<string, unknown>>(sql`
+      SELECT pp.id, pp.policy_id, p.policy_number, pp.seq, to_char(pp.start_date, 'YYYY-MM-DD') AS start_date, to_char(pp.end_date, 'YYYY-MM-DD') AS end_date,
+        pp.total_amount_cents, pp.validity_status,
+        CASE WHEN c.kind = 'company' AND c.company_name IS NOT NULL THEN c.company_name ELSE c.full_name END AS client_name
+      FROM policy_periods pp
+      JOIN policies p ON p.id = pp.policy_id
+      JOIN clients c ON c.id = p.client_id
+      WHERE p.insurer_id = ${q.insurerId}::uuid AND pp.start_date < ${monthEnd(q.month)} AND NOT ${COVERED}
+      ORDER BY pp.start_date, p.policy_number, pp.seq
+      LIMIT 5000`);
+    return res.rows.map((r) => ({
+      periodId: String(r.id),
+      policyId: String(r.policy_id),
+      policyNumber: String(r.policy_number),
+      clientName: String(r.client_name ?? ""),
+      seq: Number(r.seq),
+      startDate: String(r.start_date),
+      endDate: String(r.end_date),
+      totalAmountCents: Number(r.total_amount_cents),
+      validity: r.validity_status as RemittanceCandidateDto["validity"],
+    }));
+  }
+
+  /** For each period of a policy, the payment to the insurer that covers it (safe and bank viewers only). */
+  async policyRemittance(user: AuthUser, policyId: string): Promise<PolicyRemittanceDto[]> {
+    this.requireVault(user);
+    const res = await this.database.db.execute<Record<string, unknown>>(sql`
+      SELECT pp.id, pp.seq, to_char(pp.start_date, 'YYYY-MM-DD') AS start_date,
+        pay.id AS pay_id, pay.business_date, pay.covers_month, pay.reference, pay.amount_cents
+      FROM policy_periods pp
+      LEFT JOIN LATERAL (
+        SELECT rip.id, to_char(rip.business_date, 'YYYY-MM-DD') AS business_date, to_char(rip.covers_month, 'YYYY-MM') AS covers_month, rip.reference, rip.amount_cents
+        FROM insurer_payment_periods rl JOIN insurer_payments rip ON rip.id = rl.insurer_payment_id
+        WHERE rl.period_id = pp.id AND rip.reverses_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM insurer_payments rx WHERE rx.reverses_id = rip.id)
+        LIMIT 1
+      ) pay ON true
+      WHERE pp.policy_id = ${policyId}::uuid
+      ORDER BY pp.seq`);
+    if (!res.rows.length) throw new ApiException("NOT_FOUND");
+    return res.rows.map((r) => ({
+      periodId: String(r.id),
+      seq: Number(r.seq),
+      startDate: String(r.start_date),
+      payment: r.pay_id
+        ? { id: String(r.pay_id), businessDate: String(r.business_date), coversMonth: r.covers_month === null ? null : String(r.covers_month), reference: String(r.reference ?? ""), amountCents: Number(r.amount_cents) }
+        : null,
+    }));
+  }
+
+  /**
+   * Payment to an insurer (SPEC 17.4): from the bank by default; the manager may choose drawer or safe.
+   * Owner decision 03/12/2026: it names the month it covers and the policy periods it pays (follow-up
+   * only). A period is covered by one standing payment at a time; a reversal frees it.
+   */
   async payInsurer(
     ctx: RequestContext,
     user: AuthUser,
-    input: { idempotencyKey: string; insurerId: string; account: AccountCode; amountCents: number; reference: string; note: string },
+    input: { idempotencyKey: string; insurerId: string; account: AccountCode; amountCents: number; reference: string; note: string; coversMonth: string; periodIds: string[] },
   ): Promise<AccountDto[]> {
     if (input.account !== "bank" && user.role !== "manager") throw new ApiException("FORBIDDEN");
     const hash = requestHash("account.insurer_payment", "", input);
@@ -189,15 +263,37 @@ export class AccountsService {
         if (await this.once(tx, "insurer_payments", input.idempotencyKey, hash)) return;
         const [insurer] = await tx.select().from(schema.insurers).where(eq(schema.insurers.id, input.insurerId));
         if (!insurer) throw new ApiException("NOT_FOUND");
+        // Two payments to the same insurer at once must not cover the same period.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`insurer-pay:${input.insurerId}`}, 7))`);
+        let premiumsCents = 0;
+        if (input.periodIds.length) {
+          const found = await tx.execute<{ id: string; insurer_id: string; in_month: boolean; covered: boolean; total_amount_cents: string }>(sql`
+            SELECT pp.id, p.insurer_id, pp.start_date < ${monthEnd(input.coversMonth)} AS in_month, ${COVERED} AS covered, pp.total_amount_cents
+            FROM policy_periods pp JOIN policies p ON p.id = pp.policy_id
+            WHERE pp.id IN (${sql.join(input.periodIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
+          if (found.rows.length !== input.periodIds.length) throw new ApiException("NOT_FOUND");
+          for (const r of found.rows) {
+            if (r.insurer_id !== input.insurerId.toLowerCase()) throw new ApiException("VALIDATION", { fields: { periodIds: "period_other_insurer" } });
+            if (!r.in_month) throw new ApiException("VALIDATION", { fields: { periodIds: "period_after_month" } });
+            if (r.covered) throw new ApiException("VALIDATION", { fields: { periodIds: "period_already_covered" } });
+            premiumsCents += Number(r.total_amount_cents);
+          }
+        }
         await lockAccounts(tx, [input.account], { holder: user.id });
         const today = opDay();
         const [row] = await tx
           .insert(schema.insurerPayments)
-          .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, insurerId: input.insurerId, accountCode: input.account, amountCents: input.amountCents, businessDate: today, reference: input.reference, note: input.note, createdBy: user.id })
+          .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, insurerId: input.insurerId, accountCode: input.account, amountCents: input.amountCents, businessDate: today, reference: input.reference, note: input.note, coversMonth: `${input.coversMonth}-01`, createdBy: user.id })
           .returning();
         if (!row) throw new ApiException("INTERNAL");
+        if (input.periodIds.length) await tx.insert(schema.insurerPaymentPeriods).values(input.periodIds.map((periodId) => ({ insurerPaymentId: row.id, periodId })));
         await post(tx, { groupId: randomUUID(), account: input.account, amountCents: -input.amountCents, kind: "insurer_payment", businessDate: today, userId: user.id, insurerPaymentId: row.id, note: input.note || null });
-        await this.audit.record(tx, ctx, { action: "account.insurer_payment", entityType: "insurer_payment", entityId: row.id, after: { insurer: insurer.name, account: input.account, amountCents: input.amountCents, reference: input.reference } });
+        await this.audit.record(tx, ctx, {
+          action: "account.insurer_payment",
+          entityType: "insurer_payment",
+          entityId: row.id,
+          after: { insurer: insurer.name, account: input.account, amountCents: input.amountCents, reference: input.reference, coversMonth: input.coversMonth, periods: input.periodIds.length, premiumsCents },
+        });
       });
     } catch (error) {
       rethrowConstraint(error);
@@ -262,10 +358,12 @@ export class AccountsService {
           const [o] = await tx.select().from(schema.insurerPayments).where(eq(schema.insurerPayments.id, input.id));
           if (!o) throw new ApiException("NOT_FOUND");
           if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
+          // The reversal frees the periods it covered (owner decision 03/12/2026): same lock as paying.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`insurer-pay:${o.insurerId}`}, 7))`);
           await lockAccounts(tx, [o.accountCode], { holder: user.id });
           const [row] = await tx
             .insert(schema.insurerPayments)
-            .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, insurerId: o.insurerId, accountCode: o.accountCode, amountCents: o.amountCents, businessDate: today, reference: o.reference, note: o.note, reversesId: o.id, reason: input.reason, createdBy: user.id })
+            .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, insurerId: o.insurerId, accountCode: o.accountCode, amountCents: o.amountCents, businessDate: today, reference: o.reference, note: o.note, coversMonth: o.coversMonth, reversesId: o.id, reason: input.reason, createdBy: user.id })
             .returning();
           if (!row) throw new ApiException("INTERNAL");
           for (const t of await originals("insurer_payment_id")) {

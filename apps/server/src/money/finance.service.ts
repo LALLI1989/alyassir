@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { schema, type AccountCode, type DebtSource } from "@alyassir/db";
 import {
   addDays,
@@ -23,6 +24,7 @@ import {
   CHEQUE_ALERT_DAYS,
   type DebtDto,
   type FinanceSetupInput,
+  type GuaranteedDebtDto,
   type InstalmentDto,
   type PaymentDto,
   type PaymentLineInput,
@@ -68,6 +70,25 @@ export function duesOf(rows: Dues, only?: Set<string>): Due[] {
     ...rows.debts.map((d) => ({ id: debtKey(d.id), date: d.debtDate, remainingCents: debtRemaining(d) })),
   ];
   return only ? out.filter((d) => only.has(d.id)) : out;
+}
+
+/**
+ * Policies of other clients whose debt this client answers for (owner decision 03/12/2026), with what
+ * is still owed on each: unpaid instalments and open debts. Follow-up only: these amounts stay the
+ * debts of the policy holders and are never added to this client's own debts.
+ */
+export async function guaranteedDebts(db: DbOrTx, clientId: string): Promise<GuaranteedDebtDto[]> {
+  const res = await db.execute<{ policy_id: string; policy_number: string; client_id: string; client_name: string; remaining: string }>(sql`
+    SELECT p.id AS policy_id, p.policy_number, c.id AS client_id,
+      CASE WHEN c.kind = 'company' AND c.company_name IS NOT NULL THEN c.company_name ELSE c.full_name END AS client_name,
+      coalesce((SELECT sum(i.amount_cents - i.paid_cents) FROM installments i WHERE i.policy_id = p.id AND i.status IN ('pending', 'partial')), 0)
+        + coalesce((SELECT sum(d.amount_cents - d.paid_cents - d.written_off_cents) FROM debts d WHERE d.policy_id = p.id AND d.status = 'open'), 0) AS remaining
+    FROM policies p JOIN clients c ON c.id = p.client_id
+    WHERE p.responsible_client_id = ${clientId}
+    ORDER BY p.policy_number`);
+  return res.rows
+    .map((r) => ({ policyId: r.policy_id, policyNumber: r.policy_number, clientId: r.client_id, clientName: r.client_name, remainingCents: Number(r.remaining) }))
+    .filter((r) => r.remainingCents > 0);
 }
 
 /** Fee of the instalments and of certificates: one setting, 17 MAD by default (SPEC 25). */
@@ -494,15 +515,19 @@ export class FinanceService {
 
   async debtDtos(db: DbOrTx, where: SQL | undefined, limit = 500, offset = 0): Promise<DebtDto[]> {
     const d = schema.debts;
+    const rc = alias(schema.clients, "responsible");
     const rows = await db
       .select({
         debt: d,
         policyNumber: schema.policies.policyNumber,
         clientName: sql<string>`CASE WHEN ${schema.clients.kind} = 'company' AND ${schema.clients.companyName} IS NOT NULL THEN ${schema.clients.companyName} ELSE ${schema.clients.fullName} END`,
+        responsibleClientId: schema.policies.responsibleClientId,
+        responsibleClientName: sql<string | null>`CASE WHEN ${rc.kind} = 'company' AND ${rc.companyName} IS NOT NULL THEN ${rc.companyName} ELSE ${rc.fullName} END`,
       })
       .from(d)
       .innerJoin(schema.clients, eq(schema.clients.id, d.clientId))
       .leftJoin(schema.policies, eq(schema.policies.id, d.policyId))
+      .leftJoin(rc, eq(rc.id, schema.policies.responsibleClientId))
       .where(where)
       .orderBy(asc(d.debtDate), asc(d.createdAt))
       .limit(limit)
@@ -520,6 +545,8 @@ export class FinanceService {
       writtenOffCents: r.debt.writtenOffCents,
       remainingCents: debtRemaining(r.debt),
       status: r.debt.status,
+      responsibleClientId: r.responsibleClientId ?? null,
+      responsibleClientName: r.responsibleClientName ?? null,
     }));
   }
 
@@ -534,7 +561,7 @@ export class FinanceService {
     if (!last) throw new ApiException("INTERNAL");
     const [type] = await db.select().from(schema.insuranceTypes).where(eq(schema.insuranceTypes.id, policy.insuranceTypeId));
 
-    const [instRows, debts, payments, receipts, facts, otherDebts] = await Promise.all([
+    const [instRows, debts, payments, receipts, facts, otherDebts, guaranteed] = await Promise.all([
       db.select().from(schema.installments).where(eq(schema.installments.periodId, last.id)).orderBy(asc(schema.installments.seq)),
       this.debtDtos(db, and(eq(schema.debts.policyId, policyId), ne(schema.debts.amountCents, 0))),
       this.paymentDtos(db, eq(schema.payments.policyId, policyId)),
@@ -542,6 +569,7 @@ export class FinanceService {
       this.periodFacts(db, [last.id]),
       db.execute<{ left: string }>(sql`SELECT coalesce(sum(amount_cents - paid_cents - written_off_cents), 0) AS left FROM debts
         WHERE client_id = ${policy.clientId} AND status = 'open' AND (policy_id IS NULL OR policy_id <> ${policyId})`),
+      guaranteedDebts(db, policy.clientId),
     ]);
     const instalments: InstalmentDto[] = instRows.map((i) => ({
       id: i.id,
@@ -576,6 +604,7 @@ export class FinanceService {
         : { allowed: false, reason: decision.reason, refundCents: 0, writeOffCents: 0 },
       cancellationAllowed: state !== "instalments_open" && last.validityStatus === "active" && last.endDate >= today,
       clientOtherDebtCents: Number(otherDebts.rows[0]?.left ?? 0),
+      clientGuaranteedDebtCents: guaranteed.reduce((s, g) => s + g.remainingCents, 0),
     };
   }
 }

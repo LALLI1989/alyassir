@@ -8,6 +8,7 @@ import {
   type DatesPreviewDto,
   type PlateType,
   type PolicyDto,
+  type PolicyRemittanceDto,
 } from "@alyassir/shared";
 import {
   Alert,
@@ -43,9 +44,10 @@ import { Code, Money, MoneyInput, ValidityBadge, formatDay, useCatalog, useLocal
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
-import { ClaimsList } from "../components/followup";
-import { PolicyFinanceSection, useFinance } from "./PolicyFinance";
+import { ClaimsList, WhatsappButton } from "../components/followup";
+import { ClientDebtWarning, PolicyFinanceSection, useFinance } from "./PolicyFinance";
 import type { Page } from "./Shell";
+import { ResponsibleField } from "./Policies";
 import { VehicleDialog } from "./Vehicles";
 
 type OperationKind = "renew" | "lateRenew" | "change" | "edit" | "vehicleChange" | "plateChange" | "duplicate" | "fleetAdd" | "fleetRemove" | "annul" | "cancel" | "custom";
@@ -243,11 +245,7 @@ function PeriodFinance({ policy, durationId, amount, start, value, onChange, err
   return (
     <div className="grid gap-3 rounded-md border p-3">
       <span className="text-sm font-semibold">{t("policies.steps.payment")}</span>
-      {otherDebt > 0 && (
-        <Alert variant="warning">
-          <span className="inline-flex flex-wrap gap-1">{t("finance.clientOtherDebts")} <Money cents={otherDebt} /></span>
-        </Alert>
-      )}
+      <ClientDebtWarning ownCents={otherDebt} guaranteedCents={owed?.clientGuaranteedDebtCents ?? 0} />
       <FinanceSetupFields value={effective} onChange={onChange} totalCents={amount} instalmentsAllowed={allowed} startDate={start} error={err} />
     </div>
   );
@@ -369,12 +367,13 @@ function EditDialog({ policy, onClose }: DialogProps) {
   const [typeId, setTypeId] = useState(policy.insuranceTypeId);
   const [end, setEnd] = useState(policy.endDate);
   const [amount, setAmount] = useState<number | null>(last?.totalAmountCents ?? null);
+  const [responsibleId, setResponsibleId] = useState<string | null>(policy.responsibleClient?.id ?? null);
   const [reason, setReason] = useState("");
   return (
     <OperationFrame
       title={t("policies.editTitle", { number: policy.policyNumber })}
       path={`PATCH /api/policies/${policy.id}`}
-      body={() => ({ version: policy.version, policyNumber: number, insuranceTypeId: typeId, endDate: end, totalAmountCents: amount ?? undefined, reason })}
+      body={() => ({ version: policy.version, policyNumber: number, insuranceTypeId: typeId, endDate: end, totalAmountCents: amount ?? undefined, responsibleClientId: responsibleId, reason })}
       summary={null}
       onClose={onClose}
       form={(err) => (
@@ -398,6 +397,7 @@ function EditDialog({ policy, onClose }: DialogProps) {
           >
             <MoneyInput id="editAmount" cents={amount} onChange={setAmount} />
           </Field>
+          <ResponsibleField holderId={policy.clientId} value={responsibleId} onChange={setResponsibleId} error={err("responsibleClientId")} />
           <Field id="editReason" label={`${t("policies.editReason")} ${policy.actions.amountLocked ? "" : t("common.optional")}`} error={err("reason")}>
             <Textarea id="editReason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
@@ -830,7 +830,7 @@ function Info({ label, children }: { label: string; children: ReactNode }) {
 
 export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) => void }) {
   const { t } = useTranslation();
-  const { isManager, can } = useSession();
+  const { isManager, can, me } = useSession();
   const name = useLocalName();
   const catalog = useCatalog().data;
   const historical = useHistorical().data;
@@ -838,6 +838,10 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
   const [open, setOpen] = useState<OperationKind | null>(null);
   const query = useQuery({ queryKey: ["policy", id], queryFn: () => api<PolicyDto>("GET", `/api/policies/${id}`) });
   const finance = useFinance(id).data;
+  // Which payment to the insurer covers each period (03/12/2026): only who sees the safe and the bank.
+  const vault = Boolean(me?.canSeeSafeAndBank);
+  const remittance = useQuery({ queryKey: ["remittance", id], queryFn: () => api<PolicyRemittanceDto[]>("GET", `/api/accounts/remittance/${id}`), enabled: vault }).data;
+  const paidBy = new Map((remittance ?? []).map((r) => [r.periodId, r.payment]));
   if (query.error) return <ErrorMessage error={asClientError(query.error)} />;
   const p = query.data;
   if (!p) return null;
@@ -878,6 +882,14 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
           <Info label={t("policies.client")}>
             <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.clientId })}><span dir="auto">{p.clientName}</span></Button>
           </Info>
+          {p.responsibleClient && (
+            <Info label={t("policies.responsible")}>
+              <span className="flex flex-wrap items-center gap-2" data-testid="policy-responsible">
+                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.responsibleClient?.id as string })}><span dir="auto">{p.responsibleClient.name}</span></Button>
+                {p.responsibleClient.phone && <WhatsappButton clientId={p.clientId} policyId={p.id} toResponsible />}
+              </span>
+            </Info>
+          )}
           <Info label={t("policies.start")}>{formatDay(p.startDate)}</Info>
           <Info label={t("policies.end")}>{formatDay(p.endDate)}</Info>
           <Info label={t("policies.amount")}><Money cents={p.totalAmountCents} /></Info>
@@ -965,18 +977,36 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                 <Th>{t("policies.amount")}</Th>
                 <Th>{t("policies.validity")}</Th>
                 <Th>{t("policies.by")}</Th>
+                {vault && <Th>{t("policies.remittance")}</Th>}
               </Tr>
             </THead>
             <TBody>
-              {p.periods.map((x) => (
-                <Tr key={x.id}>
-                  <Td>{`${x.seq} · ${t(`policies.periodOps.${x.operation}`)}`}</Td>
-                  <Td>{formatDay(x.startDate)}</Td>
-                  <Td>{formatDay(x.endDate)}</Td>
-                  <Td><Money cents={x.totalAmountCents} /></Td>
-                  <Td><ValidityBadge validity={x.validity} /></Td>
-                  <Td>{x.createdByName}</Td>
-                </Tr>
+              {p.periods.map((x) => {
+                const paid = paidBy.get(x.id);
+                return (
+                  <Tr key={x.id}>
+                    <Td>{`${x.seq} · ${t(`policies.periodOps.${x.operation}`)}`}</Td>
+                    <Td>{formatDay(x.startDate)}</Td>
+                    <Td>{formatDay(x.endDate)}</Td>
+                    <Td><Money cents={x.totalAmountCents} /></Td>
+                    <Td><ValidityBadge validity={x.validity} /></Td>
+                    <Td>{x.createdByName}</Td>
+                    {vault && (
+                      <Td data-testid="period-remittance">
+                        {paid ? (
+                          <span className="grid text-xs">
+                            <span>{t("policies.remittancePaid", { date: formatDay(paid.businessDate) })}</span>
+                            {paid.coversMonth && <span className="text-muted-foreground">{t("cash.forMonth", { month: paid.coversMonth })}</span>}
+                            {paid.reference && <Code>{paid.reference}</Code>}
+                          </span>
+                        ) : remittance ? (
+                          <Badge variant="outline">{t("policies.remittanceUnpaid")}</Badge>
+                        ) : null}
+                      </Td>
+                    )}
+                  </Tr>
+                );
+              })}
               ))}
             </TBody>
           </Table>

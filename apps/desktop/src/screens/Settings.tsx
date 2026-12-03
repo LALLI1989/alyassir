@@ -219,7 +219,7 @@ function TemplateForm({ tpl }: { tpl: TemplateDto }) {
           <Textarea id={`tpl-fr-${tpl.code}`} dir="ltr" rows={4} value={bodyFr} onChange={(e) => setBodyFr(e.target.value)} />
         </Field>
       </div>
-      <p className="text-xs text-muted-foreground"><bdi dir="ltr">{"{client} {policy} {plate} {end_date} {remaining}"}</bdi> — {t("followup.templateVariables")}</p>
+      <p className="text-xs text-muted-foreground"><bdi dir="ltr">{tpl.code === "responsible" ? "{responsible} {client} {policy} {remaining}" : "{client} {policy} {plate} {end_date} {remaining}"}</bdi> — {t("followup.templateVariables")}</p>
       {error && error.code !== "VALIDATION" && <ErrorMessage error={error} />}
       <div>
         <Button type="submit" size="sm" disabled={save.isPending}>{t("common.save")}</Button>

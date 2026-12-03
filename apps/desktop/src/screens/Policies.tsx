@@ -144,7 +144,7 @@ function PolicyTable({ rows, onOpen }: { rows: PolicySummaryDto[]; onOpen: (page
 }
 
 /** Choose an existing client, or add one on the spot (SPEC 9.1). */
-function ClientPicker({ onPick }: { onPick: (id: string) => void }) {
+export function ClientPicker({ onPick }: { onPick: (id: string) => void }) {
   const { t } = useTranslation();
   const { can } = useSession();
   const [q, setQ] = useState("");
@@ -171,6 +171,44 @@ function ClientPicker({ onPick }: { onPick: (id: string) => void }) {
           {adding && <ClientDialog onCancel={() => setAdding(false)} onDone={(c) => { setAdding(false); onPick(c.id); }} />}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * The client who answers for the debt (owner decision 03/12/2026): a registered client other than the
+ * policy holder, found with the same search. Follow-up only; the server checks the choice.
+ */
+export function ResponsibleField({ holderId, value, onChange, error }: { holderId: string; value: string | null; onChange: (id: string | null) => void; error?: string }) {
+  const { t } = useTranslation();
+  const [picking, setPicking] = useState(false);
+  const [same, setSame] = useState(false);
+  const chosen = useQuery({ queryKey: ["client", value], queryFn: () => api<ClientFileDto>("GET", `/api/clients/${value}`), enabled: Boolean(value) });
+  return (
+    <div className="grid gap-2" data-testid="responsible-field">
+      <span className="text-sm font-medium">{`${t("policies.responsible")} ${t("common.optional")}`}</span>
+      <span className="text-xs text-muted-foreground">{t("policies.responsibleHint")}</span>
+      {value && chosen.data ? (
+        <div className="flex items-center justify-between gap-2 rounded-md border p-2">
+          <span dir="auto">{clientDisplayName(chosen.data.client)}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => onChange(null)}>{t("policies.responsibleRemove")}</Button>
+        </div>
+      ) : picking ? (
+        <>
+          <ClientPicker
+            onPick={(id) => {
+              setSame(id === holderId);
+              if (id === holderId) return;
+              onChange(id);
+              setPicking(false);
+            }}
+          />
+          {same && <Alert variant="warning">{t("policies.responsibleSameClient")}</Alert>}
+        </>
+      ) : (
+        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setPicking(true)}>{t("policies.responsibleChoose")}</Button>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }
@@ -244,6 +282,7 @@ function PolicyForm({ clientId: initialClient, onOpen, quick, onSaved }: { clien
   const [amount, setAmount] = useState<number | null>(null);
   const [addingVehicle, setAddingVehicle] = useState(false);
   const [finance, setFinance] = useState<FinanceDraft>(emptyFinance);
+  const [responsibleId, setResponsibleId] = useState<string | null>(null);
 
   const file = useQuery({ queryKey: ["client", clientId], queryFn: () => api<ClientFileDto>("GET", `/api/clients/${clientId}`), enabled: Boolean(clientId) });
   const types = useMemo(() => (catalog?.types ?? []).filter((x) => !x.archived && !catalog?.insurers.find((i) => i.id === x.insurerId)?.archived), [catalog]);
@@ -280,6 +319,7 @@ function PolicyForm({ clientId: initialClient, onOpen, quick, onSaved }: { clien
         fleetName,
         vehicles: type?.requiresVehicle ? selected.map((vehicleId) => ({ vehicleId, certificateNumber: certificates[vehicleId] ?? "" })) : [],
         finance: toFinance(finance),
+        responsibleClientId: responsibleId,
       }, lateOptions),
     onSuccess: (p) => {
       if (quick) {
@@ -338,18 +378,19 @@ function PolicyForm({ clientId: initialClient, onOpen, quick, onSaved }: { clien
         <CardHeader>
           <CardTitle>{t("policies.steps.client")}</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="grid gap-4">
           {file.data ? (
             <div className="flex items-center justify-between gap-2">
               <div className="grid">
                 <span className="font-medium" dir="auto">{clientDisplayName(file.data.client)}</span>
                 <Code>{file.data.client.idNumber}</Code>
               </div>
-              {!initialClient && <Button type="button" variant="outline" size="sm" onClick={() => { setClientId(""); setSelected([]); }}>{t("common.change")}</Button>}
+              {!initialClient && <Button type="button" variant="outline" size="sm" onClick={() => { setClientId(""); setSelected([]); setResponsibleId(null); }}>{t("common.change")}</Button>}
             </div>
           ) : (
             <ClientPicker onPick={(id) => { setClientId(id); setSelected([]); }} />
           )}
+          {file.data && <ResponsibleField holderId={clientId} value={responsibleId} onChange={setResponsibleId} error={fieldError(fields.responsibleClientId)} />}
         </CardContent>
       </Card>
 

@@ -219,6 +219,7 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
           <Th>{t("finance.source")}</Th>
           <Th>{t("finance.amount")}</Th>
           <Th>{t("finance.remaining")}</Th>
+          <Th>{t("policies.responsible")}</Th>
           <Th>{t("common.status")}</Th>
           {canPay && <Th />}
         </Tr>
@@ -226,7 +227,7 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
       <TBody>
         {data?.items.length === 0 && (
           <Tr>
-            <Td colSpan={8} className="py-8 text-center text-muted-foreground">{t("finance.noDebts")}</Td>
+            <Td colSpan={9} className="py-8 text-center text-muted-foreground">{t("finance.noDebts")}</Td>
           </Tr>
         )}
         {data?.items.map((d) => (
@@ -241,6 +242,11 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
             <Td>{t(`finance.debtSources.${d.source}`)}</Td>
             <Td><Money cents={d.amountCents} /></Td>
             <Td><Money cents={d.remainingCents} /></Td>
+            <Td>
+              {d.responsibleClientId && (
+                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: d.responsibleClientId as string })}><span dir="auto">{d.responsibleClientName}</span></Button>
+              )}
+            </Td>
             <Td><Badge variant={d.status === "open" ? "warning" : d.status === "paid" ? "success" : "outline"}>{t(`finance.debtStatus.${d.status}`)}</Badge></Td>
             {canPay && (
               <Td className="text-end">

@@ -109,12 +109,18 @@ function ReminderTable({ items, onOpen }: { items: ReminderItemDto[]; onOpen: (p
                   </Td>
                 </>
               )}
-              <Td dir="auto">{detail(i)}</Td>
+              <Td dir="auto">
+                <div className="grid">
+                  <span>{detail(i)}</span>
+                  {i.responsibleName && <span className="text-xs text-muted-foreground">{`${t("policies.responsible")}: ${i.responsibleName}`}</span>}
+                </div>
+              </Td>
               {kind !== "unread_messages" && kind !== "edit_requests" && <Td><Money cents={i.amountCents} /></Td>}
               <Td>
                 <div className="flex flex-wrap justify-end gap-1">
                   <Button size="sm" variant="outline" onClick={() => go(i)}>{t("common.open")}</Button>
                   {i.clientId && i.template && i.phone && <WhatsappButton clientId={i.clientId} policyId={i.policyId} template={i.template} />}
+                  {i.clientId && i.policyId && i.responsibleName && <WhatsappButton clientId={i.clientId} policyId={i.policyId} toResponsible />}
                   {i.clientId && i.template && can("clients.view") && (
                     <Button size="sm" variant="outline" onClick={() => setContact(i)}>
                       <Phone />

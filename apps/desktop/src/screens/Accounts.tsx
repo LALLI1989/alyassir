@@ -1,10 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ACCOUNT_CODES, type AccountCodeDto, type AccountDto, type ListItemDto, type MovementDto, type Page as PageOf } from "@alyassir/shared";
+import { ACCOUNT_CODES, type AccountCodeDto, type AccountDto, type ListItemDto, type MovementDto, type Page as PageOf, type RemittanceCandidateDto } from "@alyassir/shared";
 import {
+  Alert,
   Badge,
   Button,
+  Checkbox,
   Card,
   CardContent,
   CardHeader,
@@ -30,7 +32,7 @@ import {
 } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader, Pager } from "../components/common";
-import { Money, MoneyInput, formatDay, useCatalog, useOperationKey } from "../components/insurance";
+import { Code, Money, MoneyInput, ValidityBadge, formatDay, useCatalog, useOperationKey } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
@@ -88,7 +90,7 @@ export function Accounts() {
       <Movements account={account} onReverse={(m) => setAction({ reverse: m })} />
       {isManager && <ListSettings kind="reasons" />}
       <Dialog open={action !== null} onOpenChange={(o) => !o && setAction(null)}>
-        <DialogContent closeLabel={t("common.close")}>{action && <ActionDialog action={action} onClose={() => setAction(null)} />}</DialogContent>
+        <DialogContent closeLabel={t("common.close")} wide={action === "insurer"}>{action && <ActionDialog action={action} onClose={() => setAction(null)} />}</DialogContent>
       </Dialog>
     </div>
   );
@@ -110,7 +112,7 @@ function useMovementLabel(): (m: MovementDto) => string {
       case "transfer":
         return `${t(`finance.accounts.${r.from}`)} → ${t(`finance.accounts.${r.to}`)}${r.reference ? ` · ${r.reference}` : ""}`;
       case "insurer_payment":
-        return [r.insurer, r.reference].filter(Boolean).join(" · ");
+        return [r.insurer, r.coversMonth && t("cash.forMonth", { month: r.coversMonth }), r.periods > 0 && t("cash.periodsLinked", { n: r.periods }), r.reference].filter(Boolean).join(" · ");
       case "withdrawal":
         return `${reason(r.reason)} · ${r.explanation}`;
       default:
@@ -202,6 +204,84 @@ function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse:
   );
 }
 
+/**
+ * The policy periods a payment to an insurer covers (owner decision 03/12/2026): those of the month and
+ * any earlier one not yet covered. Follow-up only; the sum is shown for information, the amount paid
+ * is still typed by hand.
+ */
+function RemittancePicker({ insurerId, month, selected, onChange, error }: { insurerId: string; month: string; selected: string[]; onChange: (ids: string[]) => void; error?: string }) {
+  const { t } = useTranslation();
+  const list = useQuery({
+    queryKey: ["remittanceCandidates", insurerId, month],
+    queryFn: () => api<RemittanceCandidateDto[]>("GET", `/api/accounts/insurer-payments/candidates?insurerId=${insurerId}&month=${month}`),
+    enabled: Boolean(insurerId && month),
+  });
+  if (!insurerId || !month) return <p className="text-sm text-muted-foreground">{t("cash.remittanceChoose")}</p>;
+  const rows = list.data ?? [];
+  const chosen = new Set(selected);
+  const sum = rows.filter((r) => chosen.has(r.periodId)).reduce((a, r) => a + r.totalAmountCents, 0);
+  const all = rows.length > 0 && rows.every((r) => chosen.has(r.periodId));
+  const toggle = (id: string, on: boolean) => onChange(on ? [...selected, id] : selected.filter((x) => x !== id));
+  return (
+    <div className="grid gap-2" data-testid="remittance-picker">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">{t("cash.remittancePolicies")}</span>
+        {rows.length > 0 && (
+          <Button type="button" size="sm" variant="outline" onClick={() => onChange(all ? [] : rows.map((r) => r.periodId))}>
+            {all ? t("cash.remittanceNone") : t("cash.remittanceAll")}
+          </Button>
+        )}
+      </div>
+      {list.error && <ErrorMessage error={asClientError(list.error)} />}
+      {list.data && rows.length === 0 && <p className="text-sm text-muted-foreground">{t("cash.remittanceEmpty")}</p>}
+      {rows.length > 0 && (
+        <div className="max-h-72 overflow-y-auto rounded-md border">
+          <Table>
+            <THead>
+              <Tr>
+                <Th />
+                <Th>{t("policies.number")}</Th>
+                <Th>{t("policies.client")}</Th>
+                <Th>{t("policies.start")}</Th>
+                <Th>{t("policies.amount")}</Th>
+              </Tr>
+            </THead>
+            <TBody>
+              {rows.map((r) => (
+                <Tr key={r.periodId}>
+                  <Td>
+                    <Checkbox
+                      checked={chosen.has(r.periodId)}
+                      onCheckedChange={(v) => toggle(r.periodId, v === true)}
+                      aria-label={`${r.policyNumber} ${r.clientName}`}
+                    />
+                  </Td>
+                  <Td>
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                      <Code>{r.policyNumber}</Code>
+                      {r.validity !== "active" && <ValidityBadge validity={r.validity} />}
+                    </span>
+                  </Td>
+                  <Td dir="auto">{r.clientName}</Td>
+                  <Td>{formatDay(r.startDate)}</Td>
+                  <Td><Money cents={r.totalAmountCents} /></Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
+        </div>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      <Alert>
+        <span className="inline-flex flex-wrap gap-1" data-testid="remittance-sum">
+          {t("cash.remittanceSum", { n: selected.length })} <Money cents={sum} />
+        </span>
+        <span className="block text-xs">{t("cash.remittanceSumHint")}</span>
+      </Alert>
+    </div>
+  );
+}
+
 function ActionDialog({ action, onClose }: { action: Action; onClose: () => void }) {
   const { t } = useTranslation();
   const fieldError = useFieldError();
@@ -217,6 +297,8 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [insurerId, setInsurerId] = useState("");
+  const [month, setMonth] = useState("");
+  const [periodIds, setPeriodIds] = useState<string[]>([]);
   const [account, setAccount] = useState<AccountCodeDto>("bank");
   const [reasonId, setReasonId] = useState("");
   const [explanation, setExplanation] = useState("");
@@ -224,7 +306,7 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
   const run = useMutation({
     mutationFn: () => {
       if (action === "transfer") return api<AccountDto[]>("POST", "/api/accounts/transfers", { idempotencyKey: key, from, to, amountCents: amount, reference });
-      if (action === "insurer") return api<AccountDto[]>("POST", "/api/accounts/insurer-payments", { idempotencyKey: key, insurerId, account, amountCents: amount, reference, note });
+      if (action === "insurer") return api<AccountDto[]>("POST", "/api/accounts/insurer-payments", { idempotencyKey: key, insurerId, account, amountCents: amount, reference, note, coversMonth: month, periodIds });
       if (action === "withdrawal") return api<AccountDto[]>("POST", "/api/accounts/withdrawals", { idempotencyKey: key, reasonId, amountCents: amount, explanation, reference });
       const r = action.reverse.ref;
       const kind = r.type === "transfer" ? "transfer" : r.type === "insurer_payment" ? "insurer_payment" : "withdrawal";
@@ -232,7 +314,7 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
     },
     onSuccess: async (list) => {
       queries.setQueryData(["accounts"], list);
-      await Promise.all(["movements", "drawer"].map((k) => queries.invalidateQueries({ queryKey: [k] })));
+      await Promise.all(["movements", "drawer", "remittanceCandidates", "remittance"].map((k) => queries.invalidateQueries({ queryKey: [k] })));
       onClose();
     },
   });
@@ -262,11 +344,15 @@ function ActionDialog({ action, onClose }: { action: Action; onClose: () => void
       {action === "insurer" && (
         <>
           <Field id="ipInsurer" label={t("policies.insurer")} error={fieldError(fields.insurerId)}>
-            <NativeSelect id="ipInsurer" value={insurerId} onChange={(e) => setInsurerId(e.target.value)}>
+            <NativeSelect id="ipInsurer" value={insurerId} onChange={(e) => { setInsurerId(e.target.value); setPeriodIds([]); }}>
               <option value="" />
               {insurers.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </NativeSelect>
           </Field>
+          <Field id="ipMonth" label={t("cash.coversMonth")} hint={t("cash.coversMonthHint")} error={fieldError(fields.coversMonth)}>
+            <Input id="ipMonth" type="month" dir="ltr" value={month} onChange={(e) => { setMonth(e.target.value); setPeriodIds([]); }} />
+          </Field>
+          <RemittancePicker insurerId={insurerId} month={month} selected={periodIds} onChange={setPeriodIds} error={fieldError(fields.periodIds)} />
           {isManager && (
             <Field id="ipAccount" label={t("cash.payFrom")}>
               <NativeSelect id="ipAccount" value={account} onChange={(e) => setAccount(e.target.value as AccountCodeDto)}>

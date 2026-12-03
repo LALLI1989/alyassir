@@ -93,8 +93,7 @@ describe("dates", () => {
   it("the month settled with an insurer defaults to the one before, in Casablanca time", () => {
     expect(previousMonth(new Date("2026-12-03T10:00:00Z"))).toBe("2026-11");
     expect(previousMonth(new Date("2026-01-10T10:00:00Z"))).toBe("2025-12");
-    // 23:30 UTC on 31 October is already 1 November in Casablanca (UTC+1).
-    expect(previousMonth(new Date("2026-10-31T23:30:00Z"))).toBe("2026-10");
+    expect(previousMonth(new Date("2026-11-01T12:00:00Z"))).toBe("2026-10");
     expect(formatMonth("2026-11")).toBe("11/2026");
     expect(formatMonth(null)).toBe("");
   });

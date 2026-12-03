@@ -462,7 +462,8 @@ describe("the client who answers for the debt (owner decision 03/12/2026)", () =
     expect(removed.status).toBe(200);
     expect(removed.body.responsibleClient).toBeNull();
     const audit = await ownerQuery(t.db, "SELECT before, after FROM audit_log WHERE action = 'policy.update' AND entity_id = $1 ORDER BY id", [policy.id]);
-    expect(audit.rows.map((r) => [r.before.responsibleClientId, r.after.responsibleClientId])).toEqual([
+    const responsible = (v: unknown) => (v as { responsibleClientId?: string | null }).responsibleClientId;
+    expect(audit.rows.map((r) => [responsible(r.before), responsible(r.after)])).toEqual([
       [null, friend],
       [friend, null],
     ]);

@@ -50,6 +50,11 @@
 - **القسط المتأخر:** موعده D، ومهلته يومان، ويصير **دينًا** في اليوم الثالث بعد موعده، مع رسالة للمدير.
 - **دفعة نقدية سُجّلت بالخطأ:** المدير يضغط «إلغاء الدفعة» ويكتب السبب، فيخرج المبلغ من الدرج ويعود المتبقي كما كان، ثم تُسجَّل الدفعة الصحيحة.
 - «الديون»: ما بقي على العملاء. التجديد لعميل عليه دين ممكن مع تحذير.
+- **المسؤول عن الدين:** إذا جلب عميلٌ عميلًا جديدًا ولم يُحصَّل مبلغ بوليصته، اختر في خانة «المسؤول عن الدين» (عند الإصدار، أو من «تعديل» في صفحة البوليصة) العميلَ الذي جلبه. يجب أن يكون مسجّلًا في البرنامج.
+  - للمتابعة فقط: الدين يبقى على بوليصة العميل الجديد، ولا يُحسب مرتين.
+  - يظهر اسم المسؤول في صفحة البوليصة، وفي «الديون» و«التذكيرات» وتقرير «الأقساط والديون» (مع فلتر به).
+  - في ملف المسؤول قسم «ديون يتكفّل بها» بمجموعها، وعند تجديد بوليصته يظهر: عليه كذا، ويتكفّل بكذا.
+  - زر «واتساب للمسؤول» في صفحة البوليصة يرسل إليه تذكيرًا بالمتبقي، ويُسجَّل في ملف العميل المدين.
 
 ## 7. المصاريف
 - «المصاريف» ← «إضافة مصروف»: من أخذ المال من الدرج يسجّله، فينتظر الاعتماد.
@@ -69,6 +74,10 @@
 ## 10. للمدير
 - «المستخدمون والصلاحيات»: الموظفون وصلاحياتهم (عرض / إنشاء / تعديل لكل وحدة)، والمشرف وصلاحياته الخاصة. لا حذف للمستخدمين، بل تعطيل.
 - «الحسابات»: الدرج والخزنة والبنك، «نقل المال»، الدفع لشركات التأمين، السحب من البنك. **الموظف لا يرى الخزنة ولا البنك.**
+- **«دفع لشركة تأمين»:** اختر الشركة و**الشهر المعني**، فتظهر بوالص تلك الشركة لذلك الشهر وما لم يُسدَّد مما قبله. أشّر على البوالص التي يغطيها التحويل (أو «تأشير الكل»)، ثم اكتب المبلغ المدفوع بيدك.
+  - «مجموع أقساط البوالص المؤشَّر عليها» للمعلومة فقط، ولا يحسب البرنامج ما على الوكالة للشركة.
+  - البوليصة المسدَّدة لا تظهر مرة أخرى. وإن سجّلتَ «حركة عكسية» للتحويل عادت بوالصه «غير مسدَّدة».
+  - في صفحة البوليصة سطر «الدفع للشركة» لكل فترة، وفي «التقارير» تقرير «البوالص والدفع للشركات» (مسدَّدة / غير مسدَّدة).
 - «الرئيسية» و«التقارير» (PDF و Excel) و«سجل التدقيق».
 - «النسخ الاحتياطية»:
   - نسخة **كل ساعة** أثناء الدوام، ونسخة **يومية**، في المجلد الذي يرفعه Google Drive.
@@ -136,6 +145,11 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - **Échéance en retard** : date D, deux jours de grâce, elle devient un **impayé** le troisième jour, avec un message au gérant.
 - **Paiement en espèces saisi par erreur** : le gérant clique « Annuler le paiement » avec un motif ; le montant sort de la caisse et le reste dû redevient comme avant ; saisissez ensuite le bon paiement.
 - « Impayés » : ce que les clients doivent encore. Renouveler pour un client qui a un impayé est possible avec un avertissement.
+- **Responsable de l'impayé** : si un client amène un nouveau client dont la police n'est pas encore payée, choisissez dans « Responsable de l'impayé » (à l'émission, ou par « Modifier » sur la page de la police) le client qui l'a amené. Il doit être enregistré dans le programme.
+  - Suivi seulement : l'impayé reste sur la police du nouveau client et n'est jamais compté deux fois.
+  - Le nom du responsable apparaît sur la page de la police, dans « Impayés », les « Rappels » et le rapport des échéances et impayés (avec un filtre).
+  - La fiche du responsable montre « Impayés dont il répond » avec le total ; au renouvellement de sa police : il doit tant, et répond de tant.
+  - Le bouton « WhatsApp au responsable » sur la page de la police lui envoie un rappel du reste dû, noté dans la fiche du client débiteur.
 
 ## 7. Dépenses
 - « Dépenses » ← « Ajouter une dépense » : la personne qui a pris l'argent de la caisse l'enregistre ; elle attend la validation.
@@ -155,6 +169,10 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 ## 10. Pour le gérant
 - « Utilisateurs et droits » : les employés et leurs droits (voir / créer / modifier par module), le superviseur et ses pouvoirs. On ne supprime pas un utilisateur, on le désactive.
 - « Comptes » : caisse, coffre et banque, « Transférer », paiements aux compagnies, retraits bancaires. **Les employés ne voient ni le coffre ni la banque.**
+- **« Paiement à une compagnie »** : choisissez la compagnie et le **mois concerné** ; les polices de cette compagnie pour ce mois et celles non réglées des mois précédents s'affichent. Cochez celles que couvre le virement (ou « Tout cocher »), puis saisissez à la main le montant payé.
+  - Le « Total des primes cochées » est pour information : le programme ne calcule pas ce que l'agence doit à la compagnie.
+  - Une police réglée ne s'affiche plus. Après un « Mouvement inverse » du virement, ses polices redeviennent « Non réglée ».
+  - Sur la page de la police, une colonne « Paiement à la compagnie » par période ; dans « Rapports », le rapport « Polices et paiements aux compagnies » (réglées / non réglées).
 - « Accueil », « Rapports » (PDF et Excel) et « Journal d'audit ».
 - « Sauvegardes » :
   - une sauvegarde **chaque heure** pendant les horaires et une **quotidienne**, dans le dossier envoyé par Google Drive ;

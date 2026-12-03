@@ -1007,7 +1007,6 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                   </Tr>
                 );
               })}
-              ))}
             </TBody>
           </Table>
         </CardContent>

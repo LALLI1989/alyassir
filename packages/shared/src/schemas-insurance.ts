@@ -134,6 +134,8 @@ export const createPolicySchema = z.object({
   vehicles: z.array(certificateEntry).max(500).default([]),
   /** Payment at issue: now, instalments, the rest as a direct debt (Phase 3). */
   finance: financeSetupSchema.default({}),
+  /** The client who answers for the debt (owner decision 03/12/2026), for follow-up only. */
+  responsibleClientId: uuid.nullable().default(null),
 });
 export type CreatePolicyInput = z.infer<typeof createPolicySchema>;
 
@@ -171,6 +173,8 @@ export const updatePolicySchema = z.object({
   coverageDurationId: uuid.optional(),
   endDate: isoDate.optional(),
   totalAmountCents: amount.optional(),
+  /** null removes the client who answers for the debt; absent keeps it. */
+  responsibleClientId: uuid.nullable().optional(),
   reason: trimmed(1000).default(""),
 });
 export type UpdatePolicyInput = z.infer<typeof updatePolicySchema>;

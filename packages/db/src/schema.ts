@@ -279,6 +279,8 @@ export const policies = pgTable("policies", {
   fleetId: uuid("fleet_id"),
   replacesPolicyId: uuid("replaces_policy_id"),
   origin: text("origin").$type<"new_issue" | "policy_change">().notNull(),
+  /** The client who answers for this policy's debt (owner decision 03/12/2026), for follow-up only. */
+  responsibleClientId: uuid("responsible_client_id"),
   ...meta(),
 });
 
@@ -683,6 +685,15 @@ export const insurerPayments = pgTable("insurer_payments", {
   createdBy: uuid("created_by").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
   isHistorical: boolean("is_historical").notNull().default(false),
+  /** First day of the month the payment is for (owner decision 03/12/2026). */
+  coversMonth: day("covers_month"),
+});
+
+/** Policy periods a payment to an insurer covers, for follow-up only (append-only). */
+export const insurerPaymentPeriods = pgTable("insurer_payment_periods", {
+  insurerPaymentId: uuid("insurer_payment_id").notNull(),
+  periodId: uuid("period_id").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
 });
 
 export const withdrawalReasons = pgTable("withdrawal_reasons", {

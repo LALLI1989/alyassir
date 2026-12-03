@@ -22,12 +22,13 @@ const TOPIC_KEYS: Record<ChangeTopic, string[]> = {
   insurance: ["catalog"],
   clients: ["clients", "client"],
   vehicles: ["vehicles", "vehicle", "client"],
-  policies: ["policies", "policy", "client", "finance"],
+  // 03/12/2026: the responsible for a debt shows in debts and reminders; new periods may be paid to the insurer.
+  policies: ["policies", "policy", "client", "finance", "debts", "reminders", "remittance", "remittanceCandidates"],
   // Phase 8B: money changes also refresh the historical checklist (negative days in the yellow bar).
   payments: ["payments", "debts", "finance", "policies", "policy", "drawer", "reminders", "historicalChecklist"],
   drawer: ["drawer", "closings", "days", "accounts", "movements", "historicalChecklist"],
   expenses: ["expenses", "drawer", "accounts", "movements", "expenseCategories", "historicalChecklist"],
-  accounts: ["accounts", "movements", "drawer", "withdrawalReasons", "historicalChecklist"],
+  accounts: ["accounts", "movements", "drawer", "withdrawalReasons", "historicalChecklist", "remittance", "remittanceCandidates"],
   claims: ["claims", "reminders"],
   contacts: ["contacts", "reminders"],
   backups: ["backups", "usb", "dashboard"],

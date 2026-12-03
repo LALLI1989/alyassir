@@ -62,14 +62,28 @@ export const transferSchema = z
   .superRefine((v, ctx) => {
     if (v.from === v.to) ctx.addIssue({ code: "custom", message: "same_account", path: ["to"] });
   });
-export const insurerPaymentSchema = z.object({
-  idempotencyKey,
-  insurerId: uuid,
-  account: z.enum(ACCOUNT_CODES).default("bank"),
-  amountCents: amount,
-  reference: optionalText(120),
-  note: optionalText(500),
-});
+/** "2026-10": the month a payment to an insurer covers (owner decision 03/12/2026). */
+export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "month_format");
+/**
+ * Payment to an insurer (SPEC 17.4). Owner decision 03/12/2026: it names the month it covers and the
+ * policy periods it pays, for follow-up only (nothing is computed from them). The amount stays typed.
+ */
+export const insurerPaymentSchema = z
+  .object({
+    idempotencyKey,
+    insurerId: uuid,
+    account: z.enum(ACCOUNT_CODES).default("bank"),
+    amountCents: amount,
+    reference: optionalText(120),
+    note: optionalText(500),
+    coversMonth: monthSchema,
+    periodIds: z.array(uuid).max(5000, "too_long").default([]),
+  })
+  .superRefine((v, ctx) => {
+    if (new Set(v.periodIds).size !== v.periodIds.length) ctx.addIssue({ code: "custom", message: "period_twice", path: ["periodIds"] });
+  });
+/** Policy periods of one insurer that may be linked to a payment for that month. */
+export const remittanceCandidatesSchema = z.object({ insurerId: uuid, month: monthSchema });
 export const withdrawalSchema = z.object({ idempotencyKey, reasonId: uuid, amountCents: amount, explanation: requiredText(1000), reference: optionalText(120) });
 export const reverseSchema = z.object({ idempotencyKey, kind: z.enum(["transfer", "insurer_payment", "withdrawal"]), id: uuid, reason: requiredText(1000) });
 export const bankNegativeSchema = z.object({ allow: z.boolean() });
@@ -202,7 +216,29 @@ export interface MovementDto {
     | { type: "refund"; policyNumber: string | null }
     | { type: "expense"; category: { code: string | null; name: string | null } }
     | { type: "transfer"; id: string; from: AccountCodeDto; to: AccountCodeDto; reference: string; reversed: boolean; isReversal: boolean }
-    | { type: "insurer_payment"; id: string; insurer: string; reference: string; reversed: boolean; isReversal: boolean }
+    | { type: "insurer_payment"; id: string; insurer: string; reference: string; reversed: boolean; isReversal: boolean; coversMonth: string | null; periods: number }
     | { type: "withdrawal"; id: string; reason: { code: string | null; name: string | null }; explanation: string; reversed: boolean; isReversal: boolean }
     | { type: "other" };
+}
+
+/** A policy period that a payment to an insurer may cover (owner decision 03/12/2026). */
+export interface RemittanceCandidateDto {
+  periodId: string;
+  policyId: string;
+  policyNumber: string;
+  clientName: string;
+  seq: number;
+  startDate: string;
+  endDate: string;
+  totalAmountCents: number;
+  /** Annulled or cancelled periods are listed with a mark: the agency may still owe the insurer. */
+  validity: "active" | "annulled" | "cancelled";
+}
+
+/** For each period of a policy: the payment to the insurer that covers it, if any. */
+export interface PolicyRemittanceDto {
+  periodId: string;
+  seq: number;
+  startDate: string;
+  payment: { id: string; businessDate: string; coversMonth: string | null; reference: string; amountCents: number } | null;
 }

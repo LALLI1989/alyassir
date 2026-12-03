@@ -656,7 +656,13 @@
       "time_format": "Heure au format 08:00.",
       "work_days_required": "Choisissez au moins un jour.",
       "end_before_start": "La fin est avant le début.",
-      "reason_required": "Le motif est obligatoire."
+      "reason_required": "Le motif est obligatoire.",
+      "responsible_same_client": "Le responsable ne peut pas être le titulaire de la police.",
+      "month_format": "Choisissez le mois.",
+      "period_twice": "La même police est cochée deux fois.",
+      "period_other_insurer": "Une des polices n'est pas de cette compagnie.",
+      "period_after_month": "Une des polices commence après le mois choisi.",
+      "period_already_covered": "Une des polices est déjà réglée par un autre virement. Actualisez la liste."
     }
   },
   "money": {
@@ -710,7 +716,10 @@
     "noPolicies": "Aucune police pour ce client.",
     "newPolicy": "Nouvelle police",
     "archiveBlocked": "Un client avec une police en vigueur ne peut pas être archivé.",
-    "createdAt": "Créé le"
+    "createdAt": "Créé le",
+    "guaranteed": "Impayés dont il répond",
+    "guaranteedHint": "Polices d'autres clients dont ce client répond. Suivi seulement : les montants restent dus par leurs titulaires.",
+    "guaranteedTotal": "Total"
   },
   "vehicles": {
     "title": "Véhicules",
@@ -886,7 +895,15 @@
     "lateRenew": "Renouvellement à une date passée",
     "lateRenewTitle": "Renouvellement tardif de la police {{number}}",
     "lateRenewInfo": "Renouvelée sur papier à temps mais pas saisie. La nouvelle période commence le {{start}}. Indiquez la vraie date du renouvellement et le motif.",
-    "lateRenewDay": "Vraie date du renouvellement"
+    "lateRenewDay": "Vraie date du renouvellement",
+    "responsible": "Responsable de l'impayé",
+    "responsibleHint": "Client enregistré qui a amené ce client et suit avec lui le règlement du reste. Suivi seulement : l'impayé reste sur cette police.",
+    "responsibleChoose": "Choisir le responsable",
+    "responsibleRemove": "Retirer",
+    "responsibleSameClient": "Le responsable ne peut pas être le titulaire de la police.",
+    "remittance": "Paiement à la compagnie",
+    "remittancePaid": "Réglée le {{date}}",
+    "remittanceUnpaid": "Non réglée"
   },
   "insurance": {
     "title": "Paramètres d'assurance",
@@ -1050,7 +1067,8 @@
     "cancelPayOutChoice": "Payer le montant au client au lieu de le déduire de son impayé",
     "cancelPayOutHint": "Par défaut, le remboursement est déduit de l'impayé du client. Indiquez le motif si vous choisissez de payer.",
     "cancelAgainstDebt": "Déduit de l'impayé du client, le reste est payé",
-    "cancelPayOut": "Payé depuis : {{account}}"
+    "cancelPayOut": "Payé depuis : {{account}}",
+    "clientGuaranteedDebts": "Il répond aussi d'impayés d'autres clients :"
   },
   "receipt": {
     "open": "Reçu",
@@ -1262,9 +1280,20 @@
     },
     "actionsInfo": {
       "transfer": "Une sortie du premier compte et une entrée dans le second, en une seule opération.",
-      "insurer": "Une seule sortie, sans lien avec les polices ni calcul de ce que la compagnie doit ou réclame.",
+      "insurer": "Un seul mouvement de sortie. Vous y indiquez le mois et les polices qu'il couvre, pour le suivi seulement, sans calcul de ce que l'agence doit à la compagnie ou l'inverse.",
       "withdrawal": "Sortie de la banque uniquement, avec un motif obligatoire et une justification."
-    }
+    },
+    "coversMonth": "Mois concerné",
+    "coversMonthHint": "Le mois que couvre ce virement.",
+    "forMonth": "pour {{month}}",
+    "periodsLinked": "Polices liées : {{n}}",
+    "remittanceChoose": "Choisissez la compagnie et le mois pour voir les polices.",
+    "remittancePolicies": "Polices couvertes par ce virement",
+    "remittanceAll": "Tout cocher",
+    "remittanceNone": "Tout décocher",
+    "remittanceEmpty": "Aucune police non réglée pour cette compagnie ce mois-ci ou avant.",
+    "remittanceSum": "Total des primes cochées ({{n}}) :",
+    "remittanceSumHint": "Pour information seulement : le montant payé se saisit à la main."
   },
   "followup": {
     "claimsTitle": "Sinistres",
@@ -1331,7 +1360,8 @@
     "whatsappOpened": "WhatsApp a été ouvert et c'est noté dans le journal des contacts. Numéro :",
     "templates": {
       "renewal": "Rappel de renouvellement",
-      "payment": "Rappel de paiement"
+      "payment": "Rappel de paiement",
+      "responsible": "Rappel au responsable de l'impayé"
     },
     "templatesTitle": "Modèles WhatsApp",
     "templatesIntro": "Texte des messages en arabe et en français. Le programme remplit les valeurs entre accolades.",
@@ -1343,7 +1373,8 @@
       "instalmentDays": "Échéances avant la date",
       "chequeDays": "Chèques avant échéance",
       "claimDays": "Sinistres sans mise à jour"
-    }
+    },
+    "whatsappResponsible": "WhatsApp au responsable"
   },
   "dashboard": {
     "period": "Période",
@@ -1394,7 +1425,8 @@
       "user": "Employé",
       "account": "Compte",
       "method": "Moyen de paiement",
-      "origin": "Origine"
+      "origin": "Origine",
+      "responsible": "Responsable de l'impayé"
     },
     "dueStatus": {
       "open": "Non réglé",
@@ -1433,7 +1465,8 @@
       "cancellations": "Annulations et résiliations",
       "user_activity": "Activité des utilisateurs",
       "audit": "Journal d'audit",
-      "messages": "Messages et demandes de modification"
+      "messages": "Messages et demandes de modification",
+      "insurer_remittance": "Polices et paiements aux compagnies"
     },
     "columns": {
       "accidentDate": "Date de l'accident",
@@ -1507,11 +1540,20 @@
       "type": "Type d'assurance",
       "user": "Employé",
       "validity": "Validité",
-      "vehicles": "Véhicules"
+      "vehicles": "Véhicules",
+      "responsible": "Responsable de l'impayé",
+      "remittance": "Paiement compagnie",
+      "paidOn": "Date du virement",
+      "month": "Mois",
+      "periods": "Nb de polices"
     },
     "origins": {
       "historical": "Saisie de l'historique",
       "live": "Travail réel"
+    },
+    "remittanceStatus": {
+      "covered": "Réglée à la compagnie",
+      "uncovered": "Non réglée"
     }
   },
   "backups": {

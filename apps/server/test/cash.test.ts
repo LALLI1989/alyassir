@@ -5,9 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { businessDay } from "@alyassir/domain";
-import type { AccountDto, DayDto, DrawerStateDto, ExpenseDto, ListItemDto, MovementDto } from "@alyassir/shared";
+import type { AccountDto, DayDto, DrawerStateDto, ExpenseDto, ListItemDto, MovementDto, PolicyDto, PolicyRemittanceDto, RemittanceCandidateDto } from "@alyassir/shared";
 import { MANAGER, createEmployee, ownerQuery, startApp, type TestApp } from "./harness";
-import { appQuery, createClient, createVehicle, mustCreatePolicy, receiveDrawer, setupCatalog, type Setup } from "./fixtures";
+import { appQuery, createClient, createVehicle, mustCreatePolicy, receiveDrawer, setPeriod, setupCatalog, type Setup } from "./fixtures";
 
 let t: TestApp;
 let manager: string;
@@ -333,7 +333,7 @@ describe("accounts: transfers, insurers, withdrawals (SPEC 17.1, 17.4)", () => {
 
   it("a payment to an insurer and a withdrawal; each reversed once, the original stays", async () => {
     const start = (await balances()).bank ?? 0;
-    const pay1 = await t.call("POST", "/api/accounts/insurer-payments", { token: manager, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 200_000, reference: "VIR-001", note: "Octobre" } });
+    const pay1 = await t.call("POST", "/api/accounts/insurer-payments", { token: manager, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 200_000, reference: "VIR-001", note: "Octobre", coversMonth: "2026-10" } });
     expect(pay1.status).toBe(200);
     expect((await balances()).bank).toBe(start - 200_000);
     const reasons = (await t.call("GET", "/api/accounts/withdrawal-reasons", { token: manager })).body as ListItemDto[];
@@ -381,7 +381,7 @@ describe("accounts: transfers, insurers, withdrawals (SPEC 17.1, 17.4)", () => {
     // Its power only: no payments to insurers, and only from the bank for a supervisor.
     expect((await t.call("POST", "/api/accounts/insurer-payments", { token: sup, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 1 } })).status).toBe(403);
     const payer = await employee("payer", ["sup.insurer_payments_withdrawals"], true);
-    expect((await t.call("POST", "/api/accounts/insurer-payments", { token: payer, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 1, account: "safe" } })).status).toBe(403);
+    expect((await t.call("POST", "/api/accounts/insurer-payments", { token: payer, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 1, account: "safe", coversMonth: "2026-10" } })).status).toBe(403);
   });
 
   // Review 03/11/2026 (SPEC 7.2, 17.4): no trace of the safe or the bank for who may not know them.
@@ -417,5 +417,99 @@ describe("accounts: transfers, insurers, withdrawals (SPEC 17.1, 17.4)", () => {
     await expect(ownerQuery(t.db, "UPDATE drawer_session_members SET counted_cents = 0")).rejects.toThrow(/append-only/);
     await expect(appQuery(t, "DELETE FROM expenses")).rejects.toThrow(/permission denied/);
     await expect(appQuery(t, "UPDATE transfers SET reference = 'x'")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("payments to an insurer: the month and the policies (owner decision 03/12/2026)", () => {
+  const candidates = (insurerId: string, month: string, token = manager) =>
+    t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${insurerId}&month=${month}`, { token });
+  const payInsurer = (body: Record<string, unknown>, token = manager) =>
+    t.call("POST", "/api/accounts/insurer-payments", { token, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 1_000_000, reference: "VIR-OCT", ...body } });
+  const remittance = async (policyId: string, token = manager) => t.call("GET", `/api/accounts/remittance/${policyId}`, { token });
+  /** RMA policies starting on the given days (long before the other policies of this file). */
+  async function startingOn(days: string[]): Promise<PolicyDto[]> {
+    const out: PolicyDto[] = [];
+    for (const [i, day] of days.entries()) {
+      const client = await createClient(t, manager);
+      const p = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], { totalAmountCents: 100_000 + i });
+      await setPeriod(t, p.id, day, `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`);
+      out.push(p);
+    }
+    return out;
+  }
+  let october: PolicyDto[] = [];
+
+  it("October to RMA covers 9 of the 10 policies; the tenth stays to pay; never twice; a reversal frees them", async () => {
+    expect((await t.call("PUT", "/api/accounts/bank-negative", { token: manager, body: { allow: true } })).status).toBe(200);
+    october = await startingOn(Array.from({ length: 10 }, (_, i) => `2025-10-${String(5 + i).padStart(2, "0")}`));
+    const list = (await candidates(s.rma, "2025-10")).body as RemittanceCandidateDto[];
+    expect(list.map((c) => c.policyId)).toEqual(october.map((p) => p.id));
+    expect(list[0]).toMatchObject({ policyNumber: october[0]?.policyNumber, startDate: "2025-10-05", totalAmountCents: 100_000, validity: "active" });
+    const nine = list.slice(0, 9).map((c) => c.periodId);
+    const tenth = list[9]?.periodId as string;
+    expect((await payInsurer({ coversMonth: "2025-10", periodIds: nine })).status).toBe(200);
+    expect(((await candidates(s.rma, "2025-10")).body as RemittanceCandidateDto[]).map((c) => c.periodId)).toEqual([tenth]);
+
+    // Never twice, never a period starting after the month, never another insurer's; the month is required.
+    expect((await payInsurer({ coversMonth: "2025-10", periodIds: [nine[0]] })).body.fields?.periodIds).toBe("period_already_covered");
+    expect((await payInsurer({ coversMonth: "2025-09", periodIds: [tenth] })).body.fields?.periodIds).toBe("period_after_month");
+    expect((await payInsurer({ insurerId: s.other, coversMonth: "2025-10", periodIds: [tenth] })).body.fields?.periodIds).toBe("period_other_insurer");
+    expect((await payInsurer({ coversMonth: "2025-13", periodIds: [] })).body.fields?.coversMonth).toBe("month_format");
+    expect((await payInsurer({ coversMonth: "2025-10", periodIds: [tenth, tenth] })).body.fields?.periodIds).toBe("period_twice");
+    expect((await payInsurer({ coversMonth: "2025-10", periodIds: [randomUUID()] })).status).toBe(404);
+
+    // The policy page: which payment covers each period, or none.
+    const paid = (await remittance(october[0]?.id as string)).body as PolicyRemittanceDto[];
+    expect(paid[0]?.payment).toMatchObject({ coversMonth: "2025-10", reference: "VIR-OCT", amountCents: 1_000_000 });
+    expect(((await remittance(october[9]?.id as string)).body as PolicyRemittanceDto[])[0]?.payment).toBeNull();
+    // The bank movements show the month and how many policies.
+    const moves = (await t.call("GET", "/api/accounts/movements?account=bank", { token: manager })).body.items as MovementDto[];
+    const move = moves.find((m) => m.ref.type === "insurer_payment" && m.ref.reference === "VIR-OCT" && !m.ref.isReversal);
+    expect(move?.ref).toMatchObject({ coversMonth: "2025-10", periods: 9 });
+
+    // Reversed: the nine are free again; the reversal keeps the month; the links stay as a trace.
+    const id = (move?.ref as { id: string }).id;
+    expect((await t.call("POST", "/api/accounts/reverse", { token: manager, body: { idempotencyKey: randomUUID(), kind: "insurer_payment", id, reason: "Mauvais mois" } })).status).toBe(200);
+    expect((await candidates(s.rma, "2025-10")).body).toHaveLength(10);
+    expect(((await remittance(october[0]?.id as string)).body as PolicyRemittanceDto[])[0]?.payment).toBeNull();
+    const rev = await ownerQuery(t.db, "SELECT to_char(covers_month, 'YYYY-MM') AS m FROM insurer_payments WHERE reverses_id = $1", [id]);
+    expect(rev.rows[0]?.m).toBe("2025-10");
+    expect(Number((await ownerQuery(t.db, "SELECT count(*) AS n FROM insurer_payment_periods WHERE insurer_payment_id = $1", [id])).rows[0]?.n)).toBe(9);
+    await expect(ownerQuery(t.db, "DELETE FROM insurer_payment_periods WHERE insurer_payment_id = $1", [id])).rejects.toThrow(/append-only/);
+    // And linked again to a new payment.
+    expect((await payInsurer({ coversMonth: "2025-10", periodIds: nine, reference: "VIR-OCT-2" })).status).toBe(200);
+    expect((await candidates(s.rma, "2025-10")).body).toHaveLength(1);
+  });
+
+  it("a later month lists what is still unpaid from before; an earlier one does not list what came after", async () => {
+    const [september] = await startingOn(["2025-09-20"]);
+    const sept = (await candidates(s.rma, "2025-09")).body as RemittanceCandidateDto[];
+    expect(sept.map((c) => c.policyId)).toEqual([september?.id]);
+    const nov = (await candidates(s.rma, "2025-11")).body as RemittanceCandidateDto[];
+    expect(nov.map((c) => c.policyId)).toEqual([september?.id, october[9]?.id]);
+    // Annulled or cancelled periods are listed too, marked.
+    await ownerQuery(t.db, "UPDATE policy_periods SET validity_status = 'annulled' WHERE policy_id = $1", [september?.id]);
+    expect(((await candidates(s.rma, "2025-11")).body as RemittanceCandidateDto[])[0]?.validity).toBe("annulled");
+  });
+
+  it("two payments at the same moment never cover the same period", async () => {
+    const [p] = await startingOn(["2025-08-10"]);
+    const period = ((await candidates(s.rma, "2025-08")).body as RemittanceCandidateDto[]).find((c) => c.policyId === p?.id)?.periodId;
+    const [a, b] = await Promise.all([payInsurer({ coversMonth: "2025-08", periodIds: [period] }), payInsurer({ coversMonth: "2025-08", periodIds: [period] })]);
+    expect([a.status, b.status].sort()).toEqual([200, 400]);
+  });
+
+  it("only who sees the safe and the bank: employees see none of it", async () => {
+    const policyId = october[0]?.id as string;
+    const emp = await employee("remitemp", ["policies.view", "payments.view", "debts.view"]);
+    expect((await candidates(s.rma, "2025-10", emp)).status).toBe(403);
+    expect((await remittance(policyId, emp)).status).toBe(404);
+    // A supervisor with "transfers" sees the bank (and so the payment of each period), but may not pay.
+    const sup = await employee("remitsup", ["sup.transfers"], true);
+    expect((await remittance(policyId, sup)).status).toBe(200);
+    expect((await candidates(s.rma, "2025-10", sup)).status).toBe(403);
+    const payer = await employee("remitpayer", ["sup.insurer_payments_withdrawals"], true);
+    expect((await candidates(s.rma, "2025-10", payer)).status).toBe(200);
+    expect((await remittance(randomUUID())).status).toBe(404);
   });
 });

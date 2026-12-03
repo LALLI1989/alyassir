@@ -155,6 +155,13 @@ export class PolicyReader {
         .orderBy(desc(schema.policyOperations.createdAt)),
     ]);
     const name = (uid: string | null) => (uid ? (users.find((u) => u.id === uid)?.name ?? null) : null);
+    // The client who answers for the debt (owner decision 03/12/2026).
+    const [responsible] = p.responsibleClientId
+      ? await db
+          .select({ id: schema.clients.id, kind: schema.clients.kind, fullName: schema.clients.fullName, companyName: schema.clients.companyName, phone: schema.clients.phone })
+          .from(schema.clients)
+          .where(eq(schema.clients.id, p.responsibleClientId))
+      : [];
     const pv = schema.periodVehicles;
     const covered = periods.length
       ? await db
@@ -188,6 +195,9 @@ export class PolicyReader {
       replacedBy: replacedBy[0] ? { id: replacedBy[0].id, policyNumber: replacedBy[0].policyNumber } : null,
       currentPeriodId: last.id,
       currentPriceCents: await currentPrice(db, last),
+      responsibleClient: responsible
+        ? { id: responsible.id, name: responsible.kind === "company" && responsible.companyName ? responsible.companyName : responsible.fullName, phone: responsible.phone }
+        : null,
       vehicles: vehiclesOf(last.id, true),
       periods: periods.map((x) => ({
         id: x.id,

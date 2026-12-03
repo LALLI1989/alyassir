@@ -102,6 +102,7 @@ export function Reports() {
       ...(has("account") && filters.account ? { account: filters.account } : {}),
       ...(has("method") && filters.method ? { method: filters.method } : {}),
       ...(has("origin") && filters.origin ? { origin: filters.origin } : {}),
+      ...(has("responsible") && filters.responsibleClientId ? { responsibleClientId: filters.responsibleClientId } : {}),
     };
   };
   const run = useMutation({ mutationFn: () => api<ReportDto>("POST", `/api/reports/${code}`, body()) });
@@ -188,6 +189,11 @@ export function Reports() {
               {has("origin") && (
                 <Select id="reportOrigin" label={t("reports.filters.origin")} value={filters.origin ?? ""} onChange={(v) => set({ origin: pick(v) as Filters["origin"] })}>
                   {(["historical", "live"] as const).map((o) => <option key={o} value={o}>{t(`reports.origins.${o}`)}</option>)}
+                </Select>
+              )}
+              {has("responsible") && (data?.responsibles.length ?? 0) > 0 && (
+                <Select id="reportResponsible" label={t("reports.filters.responsible")} value={filters.responsibleClientId ?? ""} onChange={(v) => set({ responsibleClientId: pick(v) })}>
+                  {data?.responsibles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </Select>
               )}
               <Button onClick={() => { setSaved(null); run.mutate(); }} disabled={run.isPending}>

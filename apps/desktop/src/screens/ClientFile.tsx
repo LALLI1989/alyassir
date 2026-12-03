@@ -198,6 +198,39 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
         </Card>
       )}
 
+      {can("debts.view") && file.data.guaranteed.length > 0 && (
+        <Card data-testid="guaranteed">
+          <CardHeader>
+            <CardTitle>{t("clients.guaranteed")}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <p className="text-sm text-muted-foreground">{t("clients.guaranteedHint")}</p>
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>{t("policies.number")}</Th>
+                  <Th>{t("policies.client")}</Th>
+                  <Th>{t("finance.remaining")}</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {file.data.guaranteed.map((g) => (
+                  <Tr key={g.policyId}>
+                    <Td><Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: g.policyId })}><Code>{g.policyNumber}</Code></Button></Td>
+                    <Td><Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: g.clientId })}><span dir="auto">{g.clientName}</span></Button></Td>
+                    <Td><Money cents={g.remainingCents} /></Td>
+                  </Tr>
+                ))}
+                <Tr>
+                  <Td colSpan={2} className="font-medium">{t("clients.guaranteedTotal")}</Td>
+                  <Td className="font-medium"><Money cents={file.data.guaranteedTotalCents} /></Td>
+                </Tr>
+              </TBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
       <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
         <DialogContent closeLabel={t("common.close")}>
           {dialog?.kind === "edit" && <ClientDialog client={client} onCancel={() => setDialog(null)} onDone={() => setDialog(null)} />}

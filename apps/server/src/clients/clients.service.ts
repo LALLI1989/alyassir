@@ -18,6 +18,7 @@ import type { AuthUser, RequestContext } from "../common/context";
 import { rethrowConstraint } from "../common/db-errors";
 import { ApiException } from "../common/errors";
 import { DatabaseService, type DbOrTx } from "../database.service";
+import { guaranteedDebts } from "../money/finance.service";
 import { PolicyReader } from "../policies/policy-reader";
 import { RealtimeService } from "../realtime/realtime.service";
 import { VehiclesService } from "../vehicles/vehicles.service";
@@ -128,11 +129,13 @@ export class ClientsService {
   /** The client file: identity, vehicles and policies, as far as the user may see them. */
   async file(user: AuthUser, id: string): Promise<ClientFileDto> {
     const client = await this.get(id);
-    const [vehicles, policies] = await Promise.all([
+    const [vehicles, policies, guaranteed] = await Promise.all([
       this.access.has(user, "vehicles.view") ? this.vehicles.listForClient(id) : Promise.resolve([]),
       this.access.has(user, "policies.view") ? this.reader.summaries({ clientId: id }) : Promise.resolve([]),
+      // What this client answers for on other clients' policies (owner decision 03/12/2026).
+      this.access.has(user, "debts.view") ? guaranteedDebts(this.database.db, id) : Promise.resolve([]),
     ]);
-    return { client, vehicles, policies };
+    return { client, vehicles, policies, guaranteed, guaranteedTotalCents: guaranteed.reduce((s, g) => s + g.remainingCents, 0) };
   }
 
   async create(ctx: RequestContext, input: ClientInput): Promise<ClientDto> {

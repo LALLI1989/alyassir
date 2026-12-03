@@ -174,6 +174,8 @@ export interface PolicyDto extends PolicySummaryDto {
   replaces: { id: string; policyNumber: string } | null;
   replacedBy: { id: string; policyNumber: string } | null;
   currentPeriodId: string;
+  /** The client who answers for this policy's debt (owner decision 03/12/2026), for follow-up only. */
+  responsibleClient: { id: string; name: string; phone: string } | null;
   /** Latest period's price after its vehicle changes: the old price of the next vehicle change (02/11/2026). */
   currentPriceCents: number;
   /** Vehicles covered by the latest period, with their certificate. */
@@ -184,10 +186,22 @@ export interface PolicyDto extends PolicySummaryDto {
   today: string;
 }
 
+/** A policy whose debt a client answers for (owner decision 03/12/2026). */
+export interface GuaranteedDebtDto {
+  policyId: string;
+  policyNumber: string;
+  clientId: string;
+  clientName: string;
+  remainingCents: number;
+}
+
 export interface ClientFileDto {
   client: ClientDto;
   vehicles: VehicleDto[];
   policies: PolicySummaryDto[];
+  /** Policies of other clients whose debt this client answers for, still owed (follow-up only). */
+  guaranteed: GuaranteedDebtDto[];
+  guaranteedTotalCents: number;
 }
 
 export interface DatesPreviewDto {

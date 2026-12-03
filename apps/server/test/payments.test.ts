@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, businessDay } from "@alyassir/domain";
-import type { PolicyFinanceDto } from "@alyassir/shared";
+import type { ClientFileDto, DebtDto, PolicyFinanceDto } from "@alyassir/shared";
 import { JobsService } from "../src/money/jobs.service";
 import { MANAGER, createEmployee, ownerQuery, startApp, type TestApp } from "./harness";
 import { appQuery, cert, createClient, createVehicle, mustCreatePolicy, receiveDrawer, setPeriod, setupCatalog, type Setup } from "./fixtures";
@@ -463,5 +463,53 @@ describe("balances never go below zero (SPEC 17.1, 13.3)", () => {
     const sees = await employee("drawerview", ["drawer_balance.view"]);
     expect((await t.call("GET", "/api/accounts/drawer", { token: sees })).status).toBe(200);
     for (const path of ["/api/accounts/bank", "/api/accounts/safe"]) expect((await t.call("GET", path, { token: manager })).status).toBe(404);
+  });
+});
+
+describe("the client who answers for the debt (owner decision 03/12/2026)", () => {
+  it("Ahmed owes 500 and answers for Youssef's 3000: shown apart, never counted twice", async () => {
+    const ahmed = await createClient(t, manager);
+    const youssef = await createClient(t, manager);
+    const own = await mustCreatePolicy(t, manager, s, ahmed, [await createVehicle(t, manager, ahmed)], { totalAmountCents: 50_000 });
+    const brought = await mustCreatePolicy(t, manager, s, youssef, [await createVehicle(t, manager, youssef)], { totalAmountCents: 300_000, responsibleClientId: ahmed });
+
+    // Ahmed's file: what he answers for, apart from his own debts.
+    const file = (await t.call("GET", `/api/clients/${ahmed}`, { token: manager })).body as ClientFileDto;
+    expect(file.guaranteed).toMatchObject([{ policyId: brought.id, policyNumber: brought.policyNumber, clientId: youssef, remainingCents: 300_000 }]);
+    expect(file.guaranteedTotalCents).toBe(300_000);
+    // Renewing Ahmed's policy warns: "he owes 500, and answers for 3000".
+    const f = await finance(own.id);
+    expect(f.totals.remainingCents).toBe(50_000);
+    expect(f.clientGuaranteedDebtCents).toBe(300_000);
+    // Youssef's own policy says nothing of it: he answers for no one.
+    expect((await finance(brought.id)).clientGuaranteedDebtCents).toBe(0);
+
+    // The debt stays on Youssef's policy: the agency is owed 3500, not 6500.
+    const owed = await ownerQuery(t.db, "SELECT sum(amount_cents - paid_cents - written_off_cents) AS n FROM debts WHERE status = 'open' AND client_id IN ($1, $2)", [ahmed, youssef]);
+    expect(Number(owed.rows[0]?.n)).toBe(350_000);
+    const mine = (await t.call("GET", `/api/debts?responsibleClientId=${ahmed}`, { token: manager })).body as { items: DebtDto[]; totalRemainingCents: number };
+    expect(mine.items.map((d) => [d.policyId, d.clientId, d.remainingCents, d.responsibleClientId])).toEqual([[brought.id, youssef, 300_000, ahmed]]);
+    expect(mine.items[0]?.responsibleClientName).toBeTruthy();
+    expect(mine.totalRemainingCents).toBe(300_000);
+    const youssefDebts = (await t.call("GET", `/api/debts?clientId=${youssef}`, { token: manager })).body as { items: DebtDto[] };
+    expect(youssefDebts.items[0]?.responsibleClientId).toBe(ahmed);
+
+    // Youssef pays 1000: Ahmed now answers for 2000; paid in full, nothing is left to answer for.
+    expect((await pay(brought.id, cash(100_000))).status).toBe(200);
+    expect((await finance(own.id)).clientGuaranteedDebtCents).toBe(200_000);
+    expect((await pay(brought.id, cash(200_000))).status).toBe(200);
+    const after = (await t.call("GET", `/api/clients/${ahmed}`, { token: manager })).body as ClientFileDto;
+    expect(after.guaranteed).toEqual([]);
+    expect(after.guaranteedTotalCents).toBe(0);
+  });
+
+  it("without \"debts: view\" the file shows no guaranteed debts", async () => {
+    const ahmed = await createClient(t, manager);
+    const youssef = await createClient(t, manager);
+    await mustCreatePolicy(t, manager, s, youssef, [await createVehicle(t, manager, youssef)], { totalAmountCents: 100_000, responsibleClientId: ahmed });
+    const viewer = await employee("guaranteeviewer", ["clients.view"]);
+    const file = (await t.call("GET", `/api/clients/${ahmed}`, { token: viewer })).body as ClientFileDto;
+    expect(file.guaranteed).toEqual([]);
+    expect(file.guaranteedTotalCents).toBe(0);
   });
 });

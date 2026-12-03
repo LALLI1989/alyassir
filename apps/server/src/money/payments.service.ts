@@ -261,6 +261,8 @@ export class PaymentsService {
     const d = schema.debts;
     const where = and(
       q.clientId ? eq(d.clientId, q.clientId) : undefined,
+      // Debts of the policies a client answers for (owner decision 03/12/2026).
+      q.responsibleClientId ? sql`${d.policyId} IN (SELECT id FROM policies WHERE responsible_client_id = ${q.responsibleClientId})` : undefined,
       q.status === "open" ? eq(d.status, "open") : undefined,
       sql`(${d.amountCents} - ${d.paidCents} - ${d.writtenOffCents} > 0 OR ${d.status} <> 'open')`,
     );

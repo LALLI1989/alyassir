@@ -429,3 +429,63 @@ describe("annulment and cancellation (SPEC 13, structure)", () => {
     await appQuery(t, "UPDATE policy_operations SET settlement_status = settlement_status");
   });
 });
+
+describe("the client who answers for the debt (owner decision 03/12/2026)", () => {
+  it("chosen at issue: a registered client, never the holder, never archived", async () => {
+    const holder = await createClient(t, manager);
+    const vehicle = await createVehicle(t, manager, holder);
+    const self = await createPolicy(t, manager, s, holder, [vehicle], { responsibleClientId: holder });
+    expect(self.status).toBe(400);
+    expect(self.body.fields?.responsibleClientId).toBe("responsible_same_client");
+    expect((await createPolicy(t, manager, s, holder, [vehicle], { responsibleClientId: randomUUID() })).status).toBe(404);
+    const gone = await createClient(t, manager);
+    expect((await t.call("POST", `/api/clients/${gone}/archive`, { token: manager, body: { version: 1, archived: true } })).body.archived).toBe(true);
+    expect((await createPolicy(t, manager, s, holder, [vehicle], { responsibleClientId: gone })).body.code).toBe("ARCHIVED");
+    const friend = await createClient(t, manager);
+    const ok = await mustCreatePolicy(t, manager, s, holder, [vehicle], { responsibleClientId: friend });
+    expect(ok.responsibleClient).toMatchObject({ id: friend, phone: expect.any(String) });
+    expect((await getPolicy(t, manager, ok.id)).responsibleClient?.id).toBe(friend);
+    // Without one, nothing changes.
+    expect((await insuredVehicle()).policy.responsibleClient).toBeNull();
+  });
+
+  it("changed or removed by an edit, even after 48 hours; each change in the audit log", async () => {
+    const { policy } = await insuredVehicle();
+    await setPeriod(t, policy.id, policy.startDate, policy.endDate, 72);
+    const friend = await createClient(t, manager);
+    const set = await t.call("PATCH", `/api/policies/${policy.id}`, { token: manager, body: { version: policy.version, responsibleClientId: friend } });
+    expect(set.status).toBe(200);
+    expect(set.body.responsibleClient?.id).toBe(friend);
+    const self = await t.call("PATCH", `/api/policies/${policy.id}`, { token: manager, body: { version: set.body.version, responsibleClientId: policy.clientId } });
+    expect(self.body.fields?.responsibleClientId).toBe("responsible_same_client");
+    const removed = await t.call("PATCH", `/api/policies/${policy.id}`, { token: manager, body: { version: set.body.version, responsibleClientId: null } });
+    expect(removed.status).toBe(200);
+    expect(removed.body.responsibleClient).toBeNull();
+    const audit = await ownerQuery(t.db, "SELECT before, after FROM audit_log WHERE action = 'policy.update' AND entity_id = $1 ORDER BY id", [policy.id]);
+    const responsible = (v: unknown) => (v as { responsibleClientId?: string | null }).responsibleClientId;
+    expect(audit.rows.map((r) => [responsible(r.before), responsible(r.after)])).toEqual([
+      [null, friend],
+      [friend, null],
+    ]);
+    // Who may not edit policies may not change it either.
+    const viewer = await employee("respviewer", ["policies.view"]);
+    const denied = await t.call("PATCH", `/api/policies/${policy.id}`, { token: viewer, body: { version: removed.body.version, responsibleClientId: friend } });
+    expect(denied.status).toBe(403);
+    expect((await getPolicy(t, manager, policy.id)).responsibleClient).toBeNull();
+  });
+
+  it("a policy change keeps the same responsible", async () => {
+    const client = await createClient(t, manager);
+    const vehicle = await createVehicle(t, manager, client);
+    const friend = await createClient(t, manager);
+    const policy = await mustCreatePolicy(t, manager, s, client, [vehicle], { responsibleClientId: friend });
+    const end = addDays(today(), -2);
+    await setPeriod(t, policy.id, addDays(end, -364), end, 24 * 400);
+    const change = await t.call("POST", `/api/policies/${policy.id}/change`, {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), insuranceTypeId: s.autoType, policyNumber: `${policy.policyNumber}-R`, coverageDurationId: s.months12, totalAmountCents: 260_000, certificates: [{ vehicleId: vehicle, certificateNumber: cert() }] },
+    });
+    expect(change.status).toBe(200);
+    expect(change.body.responsibleClient?.id).toBe(friend);
+  });
+});

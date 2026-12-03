@@ -33,6 +33,7 @@ function item(kind: ReminderKind, r: Row, template: ReminderItemDto["template"])
     amountCents: r.amount === null || r.amount === undefined ? null : Number(r.amount),
     detail: s(r.detail),
     template,
+    responsibleName: s(r.responsible_name),
   };
 }
 
@@ -111,7 +112,9 @@ export class RemindersService {
       await add(
         "debt_open",
         sql`SELECT d.id AS key, c.id AS client_id, ${CLIENT_NAME} AS client_name, c.phone, p.id AS policy_id, p.policy_number, NULL AS plate,
-              to_char(d.debt_date, 'YYYY-MM-DD') AS day, d.amount_cents - d.paid_cents - d.written_off_cents AS amount, d.source AS detail
+              to_char(d.debt_date, 'YYYY-MM-DD') AS day, d.amount_cents - d.paid_cents - d.written_off_cents AS amount, d.source AS detail,
+              (SELECT CASE WHEN rc.kind = 'company' AND rc.company_name IS NOT NULL THEN rc.company_name ELSE rc.full_name END
+                 FROM clients rc WHERE rc.id = p.responsible_client_id) AS responsible_name
             FROM debts d JOIN clients c ON c.id = d.client_id LEFT JOIN policies p ON p.id = d.policy_id
             WHERE d.status = 'open' ORDER BY d.debt_date`,
         "payment",

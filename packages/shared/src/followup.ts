@@ -7,7 +7,8 @@ import { MAX_AMOUNT_CENTS, isIsoDate } from "./insurance";
 export const CLAIM_STATUSES = ["declared", "expertise", "processing", "closed", "rejected"] as const;
 export type ClaimStatusCode = (typeof CLAIM_STATUSES)[number];
 export const CONTACT_KINDS = ["called", "no_answer", "promise", "note"] as const;
-export const TEMPLATE_CODES = ["renewal", "payment"] as const;
+/** "responsible": a reminder to the client who answers for another client's debt (03/12/2026). */
+export const TEMPLATE_CODES = ["renewal", "payment", "responsible"] as const;
 
 const trimmed = (max: number) => z.string().trim().max(max, "too_long");
 const requiredText = (max: number) => trimmed(max).min(1, "required");
@@ -71,6 +72,8 @@ export const whatsappLinkSchema = z.object({
   policyId: uuid.nullable().default(null),
   template: z.enum(TEMPLATE_CODES),
   language: z.enum(["ar", "fr"]),
+  /** Send to the client who answers for this policy's debt instead of the policy holder. */
+  toResponsible: z.boolean().default(false),
 });
 
 export const templateUpdateSchema = z.object({ version, bodyAr: requiredText(1000), bodyFr: requiredText(1000) });
@@ -165,6 +168,8 @@ export interface ReminderItemDto {
   detail: string | null;
   /** WhatsApp template that fits this line, if any. */
   template: "renewal" | "payment" | null;
+  /** A debt line: the client who answers for it, if any (owner decision 03/12/2026). */
+  responsibleName: string | null;
 }
 
 export interface RemindersDto {

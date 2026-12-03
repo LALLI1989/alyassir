@@ -82,6 +82,8 @@ export type PaymentSearch = z.infer<typeof paymentSearchSchema>;
 
 export const debtSearchSchema = z.object({
   clientId: uuid.optional(),
+  /** Debts of the policies a client answers for (owner decision 03/12/2026). */
+  responsibleClientId: uuid.optional(),
   status: z.enum(["open", "all"]).default("open"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(10).max(100).default(25),
@@ -121,6 +123,9 @@ export interface DebtDto {
   writtenOffCents: number;
   remainingCents: number;
   status: "open" | "paid" | "written_off";
+  /** The client who answers for the policy's debt, if any (03/12/2026). */
+  responsibleClientId: string | null;
+  responsibleClientName: string | null;
 }
 
 export interface PaymentDto {
@@ -193,6 +198,8 @@ export interface PolicyFinanceDto {
   cancellationAllowed: boolean;
   /** Other debts of the same client (warning on renewal, SPEC 12). */
   clientOtherDebtCents: number;
+  /** What the policy holder answers for on other clients' policies (follow-up only, 03/12/2026). */
+  clientGuaranteedDebtCents: number;
 }
 
 export interface InstalmentPreviewDto {

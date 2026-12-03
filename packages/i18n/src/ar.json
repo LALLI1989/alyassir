@@ -656,7 +656,13 @@
       "time_format": "الوقت بالشكل 08:00.",
       "work_days_required": "اختر يومًا واحدًا على الأقل.",
       "end_before_start": "النهاية قبل البداية.",
-      "reason_required": "السبب إلزامي."
+      "reason_required": "السبب إلزامي.",
+      "responsible_same_client": "المسؤول لا يكون صاحب البوليصة نفسه.",
+      "month_format": "اختر الشهر.",
+      "period_twice": "البوليصة نفسها مؤشَّر عليها مرتين.",
+      "period_other_insurer": "إحدى البوالص لا تخص هذه الشركة.",
+      "period_after_month": "إحدى البوالص تبدأ بعد الشهر المختار.",
+      "period_already_covered": "إحدى البوالص سُدِّدت للشركة بتحويل آخر. حدّث القائمة."
     }
   },
   "money": {
@@ -710,7 +716,10 @@
     "noPolicies": "لا بوالص لهذا العميل.",
     "newPolicy": "بوليصة جديدة",
     "archiveBlocked": "لا يمكن أرشفة عميل له بوليصة سارية.",
-    "createdAt": "أُنشئ في"
+    "createdAt": "أُنشئ في",
+    "guaranteed": "ديون يتكفّل بها",
+    "guaranteedHint": "بوالص عملاء آخرين هذا العميل مسؤول عن دينها. للمتابعة فقط: المبالغ مسجّلة على أصحابها.",
+    "guaranteedTotal": "المجموع"
   },
   "vehicles": {
     "title": "المركبات",
@@ -886,7 +895,15 @@
     "lateRenew": "تجديد بتاريخ قديم",
     "lateRenewTitle": "تجديد متأخر للبوليصة {{number}}",
     "lateRenewInfo": "جُدّدت ورقيًا في وقتها ولم تُدخل. الفترة الجديدة تبدأ {{start}}. اكتب تاريخ التجديد الحقيقي والسبب.",
-    "lateRenewDay": "تاريخ التجديد الحقيقي"
+    "lateRenewDay": "تاريخ التجديد الحقيقي",
+    "responsible": "المسؤول عن الدين",
+    "responsibleHint": "عميل مسجّل جلب هذا العميل ويتابع معه أداء ما بقي. للمتابعة فقط: الدين يبقى على هذه البوليصة.",
+    "responsibleChoose": "اختيار المسؤول",
+    "responsibleRemove": "إزالة",
+    "responsibleSameClient": "المسؤول لا يكون صاحب البوليصة نفسه.",
+    "remittance": "الدفع للشركة",
+    "remittancePaid": "سُدِّدت في {{date}}",
+    "remittanceUnpaid": "غير مسدَّدة"
   },
   "insurance": {
     "title": "إعدادات التأمين",
@@ -1050,7 +1067,8 @@
     "cancelPayOutChoice": "صرف المبلغ للعميل بدل خصمه من دينه",
     "cancelPayOutHint": "افتراضيًا يُخصم مبلغ الاسترجاع من دين العميل. اكتب السبب إن اخترت الصرف.",
     "cancelAgainstDebt": "يُخصم من دين العميل، والباقي يُصرف",
-    "cancelPayOut": "يُصرف من: {{account}}"
+    "cancelPayOut": "يُصرف من: {{account}}",
+    "clientGuaranteedDebts": "ويتكفّل بديون عملاء آخرين:"
   },
   "receipt": {
     "open": "الإيصال",
@@ -1262,9 +1280,20 @@
     },
     "actionsInfo": {
       "transfer": "يُسجَّل خروج من الحساب الأول ودخول إلى الثاني في عملية واحدة.",
-      "insurer": "حركة خروج واحدة، بلا ربط بالبوالص ولا حساب لما على الشركة أو لها.",
+      "insurer": "حركة خروج واحدة. تحدّد فيها الشهر والبوالص التي تغطيها للمتابعة فقط، دون حساب لما على الوكالة للشركة أو لها.",
       "withdrawal": "خروج من البنك فقط، بسبب إلزامي وتعليل."
-    }
+    },
+    "coversMonth": "الشهر المعني",
+    "coversMonthHint": "الشهر الذي يخصه هذا التحويل.",
+    "forMonth": "عن شهر {{month}}",
+    "periodsLinked": "البوالص المربوطة: {{n}}",
+    "remittanceChoose": "اختر الشركة والشهر لتظهر البوالص.",
+    "remittancePolicies": "البوالص التي يغطيها هذا التحويل",
+    "remittanceAll": "تأشير الكل",
+    "remittanceNone": "إلغاء التأشير",
+    "remittanceEmpty": "لا توجد بوالص غير مسدَّدة لهذه الشركة في هذا الشهر وما قبله.",
+    "remittanceSum": "مجموع أقساط البوالص المؤشَّر عليها ({{n}}):",
+    "remittanceSumHint": "للمعلومة فقط: المبلغ المدفوع يُكتب يدويًا."
   },
   "followup": {
     "claimsTitle": "المطالبات",
@@ -1331,7 +1360,8 @@
     "whatsappOpened": "فُتح واتساب وسُجّل ذلك في سجل التواصل. الرقم:",
     "templates": {
       "renewal": "تذكير بالتجديد",
-      "payment": "تذكير بالأداء"
+      "payment": "تذكير بالأداء",
+      "responsible": "تذكير المسؤول عن الدين"
     },
     "templatesTitle": "قوالب واتساب",
     "templatesIntro": "نص الرسائل بالعربية والفرنسية. البرنامج يملأ القيم بين الأقواس.",
@@ -1343,7 +1373,8 @@
       "instalmentDays": "الأقساط قبل الموعد",
       "chequeDays": "الشيكات قبل الاستحقاق",
       "claimDays": "مطالبات بلا تحديث"
-    }
+    },
+    "whatsappResponsible": "واتساب للمسؤول"
   },
   "dashboard": {
     "period": "الفترة",
@@ -1394,7 +1425,8 @@
       "user": "الموظف",
       "account": "الحساب",
       "method": "وسيلة الأداء",
-      "origin": "المصدر"
+      "origin": "المصدر",
+      "responsible": "المسؤول عن الدين"
     },
     "dueStatus": {
       "open": "غير مسدد",
@@ -1433,7 +1465,8 @@
       "cancellations": "الإلغاءات والفسوخ",
       "user_activity": "نشاط المستخدمين",
       "audit": "سجل التدقيق",
-      "messages": "الرسائل وطلبات التعديل"
+      "messages": "الرسائل وطلبات التعديل",
+      "insurer_remittance": "البوالص والدفع للشركات"
     },
     "columns": {
       "accidentDate": "تاريخ الحادث",
@@ -1507,11 +1540,20 @@
       "type": "نوع التأمين",
       "user": "الموظف",
       "validity": "السريان",
-      "vehicles": "المركبات"
+      "vehicles": "المركبات",
+      "responsible": "المسؤول عن الدين",
+      "remittance": "الدفع للشركة",
+      "paidOn": "تاريخ التحويل",
+      "month": "الشهر",
+      "periods": "عدد البوالص"
     },
     "origins": {
       "historical": "الإدخال التاريخي",
       "live": "العمل الحي"
+    },
+    "remittanceStatus": {
+      "covered": "مسدَّدة للشركة",
+      "uncovered": "غير مسدَّدة"
     }
   },
   "backups": {

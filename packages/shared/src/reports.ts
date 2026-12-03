@@ -13,6 +13,7 @@ export const REPORT_CODES = [
   "accounts",
   "movements",
   "insurer_withdrawals",
+  "insurer_remittance",
   "expenses",
   "closings",
   "collections",
@@ -27,7 +28,7 @@ export const REPORT_CODES = [
 export type ReportCode = (typeof REPORT_CODES)[number];
 
 /** Filters a report may offer (the screen shows only the ones the report uses). */
-export const REPORT_FILTERS = ["period", "insurer", "type", "status", "user", "account", "method", "origin"] as const;
+export const REPORT_FILTERS = ["period", "insurer", "type", "status", "user", "account", "method", "origin", "responsible"] as const;
 export type ReportFilter = (typeof REPORT_FILTERS)[number];
 
 /** Rows are capped; the screen asks to narrow the filters beyond that. */
@@ -49,6 +50,8 @@ export const reportRequestSchema = z
     method: z.enum(["cash", "cheque", "transfer", "card"]).optional(),
     /** Phase 7: entered in historical mode, or live work. */
     origin: z.enum(["historical", "live"]).optional(),
+    /** The client who answers for the debt (owner decision 03/12/2026). */
+    responsibleClientId: uuid.optional(),
   })
   .superRefine((v, ctx) => {
     if (v.from && v.to && v.from > v.to) ctx.addIssue({ code: "custom", message: "end_before_start", path: ["to"] });
@@ -96,6 +99,8 @@ export interface ReportsIndexDto {
   insurers: { id: string; name: string }[];
   types: { id: string; insurerId: string; name: string }[];
   users: { id: string; name: string }[];
+  /** Clients who answer for at least one policy's debt (03/12/2026). */
+  responsibles: { id: string; name: string }[];
   defaultPeriod: { from: string; to: string };
 }
 

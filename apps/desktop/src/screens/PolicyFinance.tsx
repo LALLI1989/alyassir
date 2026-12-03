@@ -49,6 +49,23 @@ const INSTALMENT_VARIANT = { pending: "secondary", partial: "warning", paid: "su
  * "Record a payment" from anywhere (e.g. the list of debts): loads the policy and what is owed, then
  * the same window as on the policy page, then the printable receipt.
  */
+/**
+ * What the client still owes, and what they answer for on other clients' policies (03/12/2026):
+ * "he owes X, and answers for Y". Follow-up only; the two amounts are never added together.
+ */
+export function ClientDebtWarning({ ownCents, guaranteedCents }: { ownCents: number; guaranteedCents: number }) {
+  const { t } = useTranslation();
+  if (ownCents <= 0 && guaranteedCents <= 0) return null;
+  return (
+    <Alert variant="warning" data-testid="client-debt-warning">
+      <span className="grid gap-1">
+        {ownCents > 0 && <span className="inline-flex flex-wrap gap-1">{t("finance.clientOtherDebts")} <Money cents={ownCents} /></span>}
+        {guaranteedCents > 0 && <span className="inline-flex flex-wrap gap-1">{t("finance.clientGuaranteedDebts")} <Money cents={guaranteedCents} /></span>}
+      </span>
+    </Alert>
+  );
+}
+
 export function RecordPaymentFlow({ policyId, onClose }: { policyId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const policy = useQuery({ queryKey: ["policy", policyId], queryFn: () => api<PolicyDto>("GET", `/api/policies/${policyId}`) });
@@ -110,11 +127,7 @@ export function PolicyFinanceSection({ policy }: { policy: PolicyDto }) {
           <Total label={t("finance.remaining")} cents={f.totals.remainingCents} strong />
         </dl>
         <p className="text-xs text-muted-foreground">{t(`finance.states.${f.paymentState}`)}</p>
-        {f.clientOtherDebtCents > 0 && (
-          <Alert variant="warning">
-            <span className="inline-flex flex-wrap gap-1">{t("finance.clientOtherDebts")} <Money cents={f.clientOtherDebtCents} /></span>
-          </Alert>
-        )}
+        <ClientDebtWarning ownCents={f.clientOtherDebtCents} guaranteedCents={f.clientGuaranteedDebtCents} />
 
         {f.instalments.length > 0 && (
           <section className="grid gap-2">

@@ -32,35 +32,42 @@ import { Code, Money, MoneyInput, formatDay } from "./insurance";
 
 // ---------------------------------------------------------------- WhatsApp (SPEC 18.4)
 
-/** Opens WhatsApp with a message filled by the server; nothing is sent by the program. */
-export function WhatsappButton({ clientId, policyId, template, size = "sm" }: { clientId: string; policyId?: string | null; template?: "renewal" | "payment" | null; size?: "sm" | "default" }) {
+type TemplateCode = (typeof TEMPLATE_CODES)[number];
+
+/**
+ * Opens WhatsApp with a message filled by the server; nothing is sent by the program.
+ * `toResponsible`: the message goes to the client who answers for this policy's debt (03/12/2026).
+ */
+export function WhatsappButton({ clientId, policyId, template, toResponsible = false, size = "sm" }: { clientId: string; policyId?: string | null; template?: "renewal" | "payment" | null; toResponsible?: boolean; size?: "sm" | "default" }) {
   const { t } = useTranslation();
   const { can } = useSession();
   const [open, setOpen] = useState(false);
   if (!can("clients.view")) return null;
   return (
     <>
-      <Button type="button" size={size} variant="outline" onClick={() => setOpen(true)} aria-label={t("followup.whatsapp")}>
+      <Button type="button" size={size} variant="outline" onClick={() => setOpen(true)} aria-label={t(toResponsible ? "followup.whatsappResponsible" : "followup.whatsapp")}>
         <MessageCircle />
-        {t("followup.whatsapp")}
+        {t(toResponsible ? "followup.whatsappResponsible" : "followup.whatsapp")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent closeLabel={t("common.close")}>
-          {open && <WhatsappDialog clientId={clientId} policyId={policyId ?? null} template={template ?? "renewal"} onClose={() => setOpen(false)} />}
+          {open && <WhatsappDialog clientId={clientId} policyId={policyId ?? null} template={toResponsible ? "responsible" : (template ?? "renewal")} toResponsible={toResponsible} onClose={() => setOpen(false)} />}
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function WhatsappDialog({ clientId, policyId, template: initial, onClose }: { clientId: string; policyId: string | null; template: "renewal" | "payment"; onClose: () => void }) {
+function WhatsappDialog({ clientId, policyId, template: initial, toResponsible, onClose }: { clientId: string; policyId: string | null; template: TemplateCode; toResponsible: boolean; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const queries = useQueryClient();
-  const [template, setTemplate] = useState<"renewal" | "payment">(initial);
+  const [template, setTemplate] = useState<TemplateCode>(initial);
+  // The responsible's template only makes sense for a message to the responsible, and the other way round.
+  const codes = TEMPLATE_CODES.filter((c) => (c === "responsible") === toResponsible);
   const [language, setLanguage] = useState<"ar" | "fr">(i18n.language === "fr" ? "fr" : "ar");
   const [done, setDone] = useState<WhatsappLinkDto | null>(null);
   const run = useMutation({
-    mutationFn: () => api<WhatsappLinkDto>("POST", "/api/contacts/whatsapp", { clientId, policyId, template, language }),
+    mutationFn: () => api<WhatsappLinkDto>("POST", "/api/contacts/whatsapp", { clientId, policyId, template, language, toResponsible }),
     onSuccess: async (link) => {
       setDone(link);
       await queries.invalidateQueries({ queryKey: ["contacts", clientId] });
@@ -71,13 +78,13 @@ function WhatsappDialog({ clientId, policyId, template: initial, onClose }: { cl
   return (
     <form onSubmit={(e: FormEvent) => { e.preventDefault(); run.mutate(); }} className="grid gap-4" data-testid="whatsapp-dialog">
       <DialogHeader>
-        <DialogTitle>{t("followup.whatsappTitle")}</DialogTitle>
+        <DialogTitle>{t(toResponsible ? "followup.whatsappResponsible" : "followup.whatsappTitle")}</DialogTitle>
         <DialogDescription>{t("followup.whatsappInfo")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="waTemplate" label={t("followup.template")}>
-          <NativeSelect id="waTemplate" value={template} onChange={(e) => setTemplate(e.target.value as "renewal" | "payment")}>
-            {TEMPLATE_CODES.map((c) => <option key={c} value={c}>{t(`followup.templates.${c}`)}</option>)}
+          <NativeSelect id="waTemplate" value={template} onChange={(e) => setTemplate(e.target.value as TemplateCode)}>
+            {codes.map((c) => <option key={c} value={c}>{t(`followup.templates.${c}`)}</option>)}
           </NativeSelect>
         </Field>
         <Field id="waLanguage" label={t("followup.language")}>

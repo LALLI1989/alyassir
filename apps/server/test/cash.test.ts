@@ -421,8 +421,8 @@ describe("accounts: transfers, insurers, withdrawals (SPEC 17.1, 17.4)", () => {
 });
 
 describe("payments to an insurer: the month and the policies (owner decision 03/12/2026)", () => {
-  const candidates = (insurerId: string, month: string, token = manager) =>
-    t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${insurerId}&month=${month}`, { token });
+  const candidates = (insurerId: string, month: string, token = manager, earlier = false) =>
+    t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${insurerId}&month=${month}${earlier ? "&earlier=true" : ""}`, { token });
   const payInsurer = (body: Record<string, unknown>, token = manager) =>
     t.call("POST", "/api/accounts/insurer-payments", { token, body: { idempotencyKey: randomUUID(), insurerId: s.rma, amountCents: 1_000_000, reference: "VIR-OCT", ...body } });
   const remittance = async (policyId: string, token = manager) => t.call("GET", `/api/accounts/remittance/${policyId}`, { token });
@@ -481,15 +481,24 @@ describe("payments to an insurer: the month and the policies (owner decision 03/
     expect((await candidates(s.rma, "2025-10")).body).toHaveLength(1);
   });
 
-  it("a later month lists what is still unpaid from before; an earlier one does not list what came after", async () => {
+  it("the month alone by default; with the earlier months, what is still unpaid from before; never what came after", async () => {
     const [september] = await startingOn(["2025-09-20"]);
     const sept = (await candidates(s.rma, "2025-09")).body as RemittanceCandidateDto[];
     expect(sept.map((c) => c.policyId)).toEqual([september?.id]);
-    const nov = (await candidates(s.rma, "2025-11")).body as RemittanceCandidateDto[];
+    // October alone: the unpaid tenth of October, not September.
+    expect(((await candidates(s.rma, "2025-10")).body as RemittanceCandidateDto[]).map((c) => c.policyId)).toEqual([october[9]?.id]);
+    expect(((await candidates(s.rma, "2025-10", manager, true)).body as RemittanceCandidateDto[]).map((c) => c.policyId)).toEqual([september?.id, october[9]?.id]);
+    // November alone has nothing; with the earlier months, September and the tenth of October.
+    expect((await candidates(s.rma, "2025-11")).body).toEqual([]);
+    const nov = (await candidates(s.rma, "2025-11", manager, true)).body as RemittanceCandidateDto[];
     expect(nov.map((c) => c.policyId)).toEqual([september?.id, october[9]?.id]);
+    // A payment for November may still cover the earlier unpaid ones.
+    expect((await payInsurer({ coversMonth: "2025-11", periodIds: [nov[0]?.periodId], reference: "VIR-NOV" })).status).toBe(200);
+    expect(((await candidates(s.rma, "2025-11", manager, true)).body as RemittanceCandidateDto[]).map((c) => c.policyId)).toEqual([october[9]?.id]);
     // Annulled or cancelled periods are listed too, marked.
-    await ownerQuery(t.db, "UPDATE policy_periods SET validity_status = 'annulled' WHERE policy_id = $1", [september?.id]);
-    expect(((await candidates(s.rma, "2025-11")).body as RemittanceCandidateDto[])[0]?.validity).toBe("annulled");
+    await ownerQuery(t.db, "UPDATE policy_periods SET validity_status = 'annulled' WHERE policy_id = $1", [october[9]?.id]);
+    expect(((await candidates(s.rma, "2025-11", manager, true)).body as RemittanceCandidateDto[])[0]?.validity).toBe("annulled");
+    expect((await t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${s.rma}&month=2025-11&earlier=yes`, { token: manager })).status).toBe(400);
   });
 
   it("two payments at the same moment never cover the same period", async () => {

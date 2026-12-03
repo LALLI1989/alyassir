@@ -82,8 +82,15 @@ export const insurerPaymentSchema = z
   .superRefine((v, ctx) => {
     if (new Set(v.periodIds).size !== v.periodIds.length) ctx.addIssue({ code: "custom", message: "period_twice", path: ["periodIds"] });
   });
-/** Policy periods of one insurer that may be linked to a payment for that month. */
-export const remittanceCandidatesSchema = z.object({ insurerId: uuid, month: monthSchema });
+/**
+ * Policy periods of one insurer that may be linked to a payment for that month: those starting in the
+ * month, and with `earlier` also the unpaid ones of the months before (owner decision 03/12/2026).
+ */
+export const remittanceCandidatesSchema = z.object({
+  insurerId: uuid,
+  month: monthSchema,
+  earlier: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+});
 export const withdrawalSchema = z.object({ idempotencyKey, reasonId: uuid, amountCents: amount, explanation: requiredText(1000), reference: optionalText(120) });
 export const reverseSchema = z.object({ idempotencyKey, kind: z.enum(["transfer", "insurer_payment", "withdrawal"]), id: uuid, reason: requiredText(1000) });
 export const bankNegativeSchema = z.object({ allow: z.boolean() });

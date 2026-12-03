@@ -239,7 +239,7 @@ describe("the responsible and the payments to insurers in the reports (owner dec
     const before = (await report("insurer_remittance", { status: "uncovered" })).body as ReportDto;
     expect(before.rows.length).toBeGreaterThanOrEqual(5);
     expect(before.rows[0]?.remittance).toBe(ar.reports.remittanceStatus.uncovered);
-    const list = (await t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${s.rma}&month=${month}`, { token: manager })).body as RemittanceCandidateDto[];
+    const list = (await t.call("GET", `/api/accounts/insurer-payments/candidates?insurerId=${s.rma}&month=${month}&earlier=true`, { token: manager })).body as RemittanceCandidateDto[];
     const two = list.slice(0, 2);
     const pay = await t.call("POST", "/api/accounts/insurer-payments", {
       token: manager,

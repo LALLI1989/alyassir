@@ -190,11 +190,12 @@ export class AccountsService {
   }
 
   /**
-   * Policy periods of one insurer that a payment for `month` may cover (owner decision 03/12/2026):
-   * those starting in that month or before, not yet covered by a standing payment. Annulled and
-   * cancelled ones are listed too, marked: the agency may still owe the insurer for them.
+   * Policy periods of one insurer that a payment for `month` may cover (owner decision 03/12/2026),
+   * not yet covered by a standing payment: those starting in that month, and with `earlier` also those
+   * starting before it. Annulled and cancelled ones are listed too, marked: the agency may still owe
+   * the insurer for them.
    */
-  async remittanceCandidates(user: AuthUser, q: { insurerId: string; month: string }): Promise<RemittanceCandidateDto[]> {
+  async remittanceCandidates(user: AuthUser, q: { insurerId: string; month: string; earlier: boolean }): Promise<RemittanceCandidateDto[]> {
     this.requireVault(user);
     const res = await this.database.db.execute<Record<string, unknown>>(sql`
       SELECT pp.id, pp.policy_id, p.policy_number, pp.seq, to_char(pp.start_date, 'YYYY-MM-DD') AS start_date, to_char(pp.end_date, 'YYYY-MM-DD') AS end_date,
@@ -203,7 +204,9 @@ export class AccountsService {
       FROM policy_periods pp
       JOIN policies p ON p.id = pp.policy_id
       JOIN clients c ON c.id = p.client_id
-      WHERE p.insurer_id = ${q.insurerId}::uuid AND pp.start_date < ${monthEnd(q.month)} AND NOT ${COVERED}
+      WHERE p.insurer_id = ${q.insurerId}::uuid AND pp.start_date < ${monthEnd(q.month)}
+        ${q.earlier ? sql`` : sql`AND pp.start_date >= ${`${q.month}-01`}::date`}
+        AND NOT ${COVERED}
       ORDER BY pp.start_date, p.policy_number, pp.seq
       LIMIT 5000`);
     return res.rows.map((r) => ({

@@ -29,6 +29,23 @@ export function formatTime(iso: string | Date | null | undefined): string {
   return time.format(typeof iso === "string" ? new Date(iso) : iso);
 }
 
+const yearMonth = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE, year: "numeric", month: "2-digit" });
+
+/** "YYYY-MM" of the month before the one of `at` in Casablanca: the month usually settled with an insurer. */
+export function previousMonth(at: Date = new Date()): string {
+  const parts = yearMonth.formatToParts(at);
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value);
+  return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+}
+
+/** "2026-10" shown as "10/2026", like the dates (SPEC 1). */
+export function formatMonth(month: string | null | undefined): string {
+  if (!month) return "";
+  const m = /^(\d{4})-(\d{2})$/.exec(month);
+  return m ? `${m[2]}/${m[1]}` : month;
+}
+
 /** Offset of Casablanca from UTC at a given instant, in milliseconds (changes during Ramadan). */
 function casablancaOffset(at: Date): number {
   const parts = new Intl.DateTimeFormat("en-US", {

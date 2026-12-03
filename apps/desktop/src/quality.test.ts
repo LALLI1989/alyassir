@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ar } from "@alyassir/i18n";
-import { businessDayBound, formatDateTime } from "./lib/format";
+import { businessDayBound, formatDateTime, formatMonth, previousMonth } from "./lib/format";
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -88,5 +88,13 @@ describe("dates", () => {
       expect(formatDateTime(end)).toBe(`${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)} 23:59`);
     }
     expect(businessDayBound("27/10/2026", false)).toBeUndefined();
+  });
+
+  it("the month settled with an insurer defaults to the one before, in Casablanca time", () => {
+    expect(previousMonth(new Date("2026-12-03T10:00:00Z"))).toBe("2026-11");
+    expect(previousMonth(new Date("2026-01-10T10:00:00Z"))).toBe("2025-12");
+    expect(previousMonth(new Date("2026-11-01T12:00:00Z"))).toBe("2026-10");
+    expect(formatMonth("2026-11")).toBe("11/2026");
+    expect(formatMonth(null)).toBe("");
   });
 });

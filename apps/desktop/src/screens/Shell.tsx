@@ -57,6 +57,7 @@ import { Settings } from "./Settings";
 import { Backups } from "./Backups";
 import { Historical } from "./Historical";
 import { FirstStartQuestion, HistoricalBar, useHistorical, useOperationDay } from "../components/historical";
+import { Remittance } from "./Remittance";
 import { Reports } from "./Reports";
 import { UsbBanner, UsbBlockPage, useUsb } from "../components/backups";
 import { Users } from "./Users";
@@ -82,6 +83,7 @@ export type Page =
   | { kind: "expenses" }
   | { kind: "closing" }
   | { kind: "accounts" }
+  | { kind: "remittance" }
   | { kind: "claims" }
   | { kind: "reminders" }
   | { kind: "reports" }
@@ -238,7 +240,10 @@ export function Shell() {
       content = <Reminders onOpen={setPage} />;
       break;
     case "accounts":
-      content = me.canSeeSafeAndBank ? <Accounts /> : null;
+      content = me.canSeeSafeAndBank ? <Accounts onOpen={setPage} /> : null;
+      break;
+    case "remittance":
+      content = me.canSeeSafeAndBank && can("sup.insurer_payments_withdrawals") ? <Remittance onOpen={setPage} /> : null;
       break;
     case "reports":
       content = <Reports />;
@@ -286,7 +291,7 @@ export function Shell() {
               <NavItem key={m} active={is("module", m)} icon={<span className="size-4" />} label={t(`modules.${m}`)} disabled onClick={() => setPage({ kind: "module", module: m })} />
             );
           })}
-          {me.canSeeSafeAndBank && <NavItem active={is("accounts")} icon={<Landmark />} label={t("shell.accounts")} onClick={() => setPage({ kind: "accounts" })} />}
+          {me.canSeeSafeAndBank && <NavItem active={is("accounts") || is("remittance")} icon={<Landmark />} label={t("shell.accounts")} onClick={() => setPage({ kind: "accounts" })} />}
         </nav>
         {isManager && (
           <nav className="grid gap-1" aria-label={t("shell.sectionManage")}>

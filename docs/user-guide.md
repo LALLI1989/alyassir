@@ -74,8 +74,13 @@
 ## 10. للمدير
 - «المستخدمون والصلاحيات»: الموظفون وصلاحياتهم (عرض / إنشاء / تعديل لكل وحدة)، والمشرف وصلاحياته الخاصة. لا حذف للمستخدمين، بل تعطيل.
 - «الحسابات»: الدرج والخزنة والبنك، «نقل المال»، الدفع لشركات التأمين، السحب من البنك. **الموظف لا يرى الخزنة ولا البنك.**
-- **«دفع لشركة تأمين»:** اختر الشركة و**الشهر المعني**، فتظهر بوالص تلك الشركة لذلك الشهر وما لم يُسدَّد مما قبله. أشّر على البوالص التي يغطيها التحويل (أو «تأشير الكل»)، ثم اكتب المبلغ المدفوع بيدك.
-  - «مجموع أقساط البوالص المؤشَّر عليها» للمعلومة فقط، ولا يحسب البرنامج ما على الوكالة للشركة.
+- **«دفع لشركة تأمين»** يفتح صفحة **«تسوية الدفع للشركات»**:
+  1. اختر الشركة و**الشهر** الذي تسوّيه (الشهر الماضي افتراضيًا). تظهر بوالص تلك الشركة غير المسدَّدة التي تبدأ في ذلك الشهر.
+  2. لترى أيضًا ما بقي غير مسدَّد من الأشهر السابقة، أشّر على «أظهر أيضًا غير المسدَّد من الأشهر السابقة». ويمكنك البحث برقم البوليصة أو اسم العميل.
+  3. أشّر على البوالص التي تدفعها (أو على الخانة في رأس الجدول لتأشير كل الظاهر). يظهر أسفل الصفحة عددها ومجموع أقساطها.
+  4. اضغط **«دفع للشركة»**: تظهر البوالص المؤشَّر عليها، فاكتب **المبلغ المدفوع بيدك**، ومرجع التحويل إن شئت، ثم «تأكيد».
+  - مجموع الأقساط للمعلومة فقط، ولا يحسب البرنامج ما على الوكالة للشركة.
+  - إن لم تؤشّر على أي بوليصة، يُسجَّل الدفع دون ربطه ببوالص.
   - البوليصة المسدَّدة لا تظهر مرة أخرى. وإن سجّلتَ «حركة عكسية» للتحويل عادت بوالصه «غير مسدَّدة».
   - في صفحة البوليصة سطر «الدفع للشركة» لكل فترة، وفي «التقارير» تقرير «البوالص والدفع للشركات» (مسدَّدة / غير مسدَّدة).
 - «الرئيسية» و«التقارير» (PDF و Excel) و«سجل التدقيق».
@@ -169,8 +174,13 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 ## 10. Pour le gérant
 - « Utilisateurs et droits » : les employés et leurs droits (voir / créer / modifier par module), le superviseur et ses pouvoirs. On ne supprime pas un utilisateur, on le désactive.
 - « Comptes » : caisse, coffre et banque, « Transférer », paiements aux compagnies, retraits bancaires. **Les employés ne voient ni le coffre ni la banque.**
-- **« Paiement à une compagnie »** : choisissez la compagnie et le **mois concerné** ; les polices de cette compagnie pour ce mois et celles non réglées des mois précédents s'affichent. Cochez celles que couvre le virement (ou « Tout cocher »), puis saisissez à la main le montant payé.
-  - Le « Total des primes cochées » est pour information : le programme ne calcule pas ce que l'agence doit à la compagnie.
+- **« Paiement à une compagnie »** ouvre la page **« Règlement des compagnies »** :
+  1. Choisissez la compagnie et le **mois** à régler (par défaut le mois précédent). Les polices impayées de cette compagnie qui commencent ce mois-là s'affichent.
+  2. Pour voir aussi les impayés des mois précédents, cochez « Afficher aussi les impayés des mois précédents ». Vous pouvez chercher par n° de police ou nom du client.
+  3. Cochez les polices que vous réglez (ou la case en tête du tableau pour tout ce qui est affiché). Leur nombre et le total des primes s'affichent en bas de la page.
+  4. Cliquez sur **« Payer la compagnie »** : les polices cochées s'affichent ; saisissez **à la main le montant payé**, la référence du virement si vous voulez, puis « Confirmer ».
+  - Le total des primes est pour information : le programme ne calcule pas ce que l'agence doit à la compagnie.
+  - Si aucune police n'est cochée, le paiement est enregistré sans lien avec des polices.
   - Une police réglée ne s'affiche plus. Après un « Mouvement inverse » du virement, ses polices redeviennent « Non réglée ».
   - Sur la page de la police, une colonne « Paiement à la compagnie » par période ; dans « Rapports », le rapport « Polices et paiements aux compagnies » (réglées / non réglées).
 - « Accueil », « Rapports » (PDF et Excel) et « Journal d'audit ».

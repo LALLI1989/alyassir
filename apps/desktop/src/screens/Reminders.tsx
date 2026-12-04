@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Phone } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReminderItemDto, RemindersDto } from "@alyassir/shared";
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, Input, Label, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
 import { PageHeader } from "../components/common";
 import { ContactDialog, WhatsappButton } from "../components/followup";
 import { Code, Money, formatDay } from "../components/insurance";
@@ -11,19 +11,31 @@ import { api, useSession } from "../lib/session";
 import { useListName } from "./Expenses";
 import type { Page } from "./Shell";
 
-export function useReminders() {
-  return useQuery({ queryKey: ["reminders"], queryFn: () => api<RemindersDto>("GET", "/api/reminders"), refetchInterval: 5 * 60_000 });
+/** All reminders (the count of the side menu), or only those matching a search (owner decision 04/12/2026). */
+export function useReminders(q = "") {
+  return useQuery({
+    queryKey: q ? ["reminders", q] : ["reminders"],
+    queryFn: () => api<RemindersDto>("GET", q ? `/api/reminders?q=${encodeURIComponent(q)}` : "/api/reminders"),
+    refetchInterval: 5 * 60_000,
+    placeholderData: q ? keepPreviousData : undefined,
+  });
 }
 
 /** Reminders (SPEC 18.2): what needs attention, each person according to their permissions. */
 export function Reminders({ onOpen }: { onOpen: (page: Page) => void }) {
   const { t } = useTranslation();
-  const reminders = useReminders();
+  const [q, setQ] = useState("");
+  const searching = q.trim() !== "";
+  const reminders = useReminders(q.trim());
   const r = reminders.data;
   return (
     <div className="grid gap-5">
       <PageHeader title={t("followup.remindersTitle")} intro={t("followup.remindersIntro")} />
-      {r && r.total === 0 && <Alert variant="success">{t("followup.nothingToDo")}</Alert>}
+      <div className="grid w-full max-w-md gap-1">
+        <Label htmlFor="reminderSearch">{t("common.search")}</Label>
+        <Input id="reminderSearch" dir="auto" placeholder={t("followup.remindersSearch")} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {r && r.total === 0 && (searching ? <Alert>{t("common.noResults")}</Alert> : <Alert variant="success">{t("followup.nothingToDo")}</Alert>)}
       {r?.groups.map((g) => (
         <Card key={g.kind} data-testid={`reminders-${g.kind}`}>
           <CardHeader className="flex-row items-center gap-2 space-y-0">

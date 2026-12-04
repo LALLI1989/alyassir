@@ -78,6 +78,9 @@ export const whatsappLinkSchema = z.object({
 
 export const templateUpdateSchema = z.object({ version, bodyAr: requiredText(1000), bodyFr: requiredText(1000) });
 
+/** The search box of the reminders: client, phone, policy, plate or detail (owner decision 04/12/2026). */
+export const reminderSearchSchema = z.object({ q: trimmed(100).default("") });
+
 export const reminderSettingsSchema = z.object({
   policyDays: z.number().int().min(1, "range").max(120, "range"),
   instalmentDays: z.number().int().min(0, "range").max(60, "range"),

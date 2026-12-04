@@ -129,13 +129,14 @@ function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse:
   const label = useMovementLabel();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const list = useQuery({
-    queryKey: ["movements", account, from, to, page],
+    queryKey: ["movements", account, from, to, q, page],
     queryFn: () =>
       api<PageOf<MovementDto> & { balanceCents: number }>(
         "GET",
-        `/api/accounts/movements?account=${account}&page=${page}&pageSize=25${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`,
+        `/api/accounts/movements?account=${account}&q=${encodeURIComponent(q)}&page=${page}&pageSize=25${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`,
       ),
     placeholderData: keepPreviousData,
   });
@@ -154,6 +155,10 @@ function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse:
       </CardHeader>
       <CardContent className="grid gap-3">
         <div className="flex flex-wrap items-end gap-3">
+          <div className="grid w-full max-w-sm gap-1.5">
+            <Label htmlFor="movSearch">{t("common.search")}</Label>
+            <Input id="movSearch" dir="auto" placeholder={t("cash.movementsSearch")} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+          </div>
           <Field id="movFrom" label={t("common.from")}>
             <Input id="movFrom" type="date" dir="ltr" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
           </Field>
@@ -175,7 +180,7 @@ function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse:
           <TBody>
             {data?.items.length === 0 && (
               <Tr>
-                <Td colSpan={6} className="py-8 text-center text-muted-foreground">{t("common.empty")}</Td>
+                <Td colSpan={6} className="py-8 text-center text-muted-foreground">{q.trim() ? t("common.noResults") : t("common.empty")}</Td>
               </Tr>
             )}
             {data?.items.map((m) => (

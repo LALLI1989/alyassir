@@ -17,6 +17,7 @@ import { AccessService } from "../common/access.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { rethrowConstraint } from "../common/db-errors";
 import { ApiException } from "../common/errors";
+import { likePattern } from "../common/search";
 import { DatabaseService, type DbOrTx } from "../database.service";
 import { guaranteedDebts } from "../money/finance.service";
 import { PolicyReader } from "../policies/policy-reader";
@@ -29,11 +30,6 @@ type Row = typeof schema.clients.$inferSelect;
 /** Fields kept in the audit log. */
 function view(c: Pick<Row, "kind" | "fullName" | "companyName" | "idType" | "idNumber" | "residency" | "phone">) {
   return { kind: c.kind, fullName: c.fullName, companyName: c.companyName, idType: c.idType, idNumber: c.idNumber, residency: c.residency, phone: c.phone };
-}
-
-/** LIKE pattern for a piece of text typed by a person (wildcards are taken literally). */
-export function likePattern(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
 @Injectable()

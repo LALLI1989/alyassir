@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, businessDay } from "@alyassir/domain";
-import type { ClientFileDto, DebtDto, PolicyFinanceDto } from "@alyassir/shared";
+import type { ClientFileDto, DebtDto, PaymentDto, PolicyFinanceDto } from "@alyassir/shared";
 import { JobsService } from "../src/money/jobs.service";
 import { MANAGER, createEmployee, ownerQuery, startApp, type TestApp } from "./harness";
 import { appQuery, cert, createClient, createVehicle, mustCreatePolicy, receiveDrawer, setPeriod, setupCatalog, type Setup } from "./fixtures";
@@ -511,5 +511,36 @@ describe("the client who answers for the debt (owner decision 03/12/2026)", () =
     const file = (await t.call("GET", `/api/clients/${ahmed}`, { token: viewer })).body as ClientFileDto;
     expect(file.guaranteed).toEqual([]);
     expect(file.guaranteedTotalCents).toBe(0);
+  });
+});
+
+describe("the search boxes of the debts and the payments (owner decision 04/12/2026)", () => {
+  const debts = async (q: string) => (await t.call("GET", `/api/debts?q=${encodeURIComponent(q)}`, { token: manager })).body as { items: DebtDto[]; totalRemainingCents: number };
+  const payments = async (q: string) => (await t.call("GET", `/api/payments?q=${encodeURIComponent(q)}`, { token: manager })).body as { items: PaymentDto[]; total: number };
+
+  it("debts: by the client's name or phone, the policy number, or the client who answers for it; the total follows", async () => {
+    const ilyas = await createClient(t, manager, { fullName: "Ilyas ZAHIRI", phone: "0677001122" });
+    const karim = await createClient(t, manager, { fullName: "Karim BENNANI", phone: "0677003344" });
+    const p = await mustCreatePolicy(t, manager, s, ilyas, [await createVehicle(t, manager, ilyas)], { totalAmountCents: 120_000, responsibleClientId: karim });
+    for (const q of ["ilyas zahiri", "0677 00 11 22", p.policyNumber, "BENNANI", "0677003344"]) {
+      const found = await debts(q);
+      expect(found.items.map((d) => d.policyId), q).toEqual([p.id]);
+      expect(found.totalRemainingCents, q).toBe(120_000);
+    }
+    expect(await debts("zzz-nothing")).toMatchObject({ items: [], totalRemainingCents: 0 });
+    // A "%" typed is a "%", not "anything".
+    expect((await debts("%")).items).toEqual([]);
+  });
+
+  it("payments: by cheque number, transfer reference or policy number", async () => {
+    const { policy } = await insured({}, 300_000);
+    const chq = { method: "cheque", amountCents: 100_000, cheque: { number: "CHQ-SRCH-4411", bank: "Attijariwafa bank", drawerName: "Said EL IDRISSI", dueDate: addDays(today(), 10) } };
+    const vir = { method: "transfer", amountCents: 50_000, transfer: { reference: "VIR-SRCH-9922", bank: "CIH Bank", transferDate: today() } };
+    expect((await pay(policy.id, chq)).status).toBe(200);
+    expect((await pay(policy.id, vir)).status).toBe(200);
+    expect((await payments("chq-srch-4411")).items.map((x) => x.cheque?.number)).toEqual(["CHQ-SRCH-4411"]);
+    expect((await payments("VIR-SRCH")).items.map((x) => x.transfer?.reference)).toEqual(["VIR-SRCH-9922"]);
+    expect((await payments(policy.policyNumber)).total).toBe(2);
+    expect((await payments("zzz-nothing")).total).toBe(0);
   });
 });

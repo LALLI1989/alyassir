@@ -397,6 +397,26 @@ describe("accounts: transfers, insurers, withdrawals (SPEC 17.1, 17.4)", () => {
     expect(mine[0]).toMatchObject({ kind: "transfer_out", ref: { type: "transfer", to: "bank" } });
   });
 
+  it("searching the movements (04/12/2026): the manager finds a transfer by its reference; who sees the drawer only never finds the manager's moves by what is hidden", async () => {
+    await receiveDrawer(t, manager);
+    const client = await createClient(t, manager, { fullName: "Nabil SEARCHED" });
+    const p = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], { totalAmountCents: 20_000, finance: { payments: [{ method: "cash", amountCents: 20_000 }] } });
+    expect((await t.call("POST", "/api/accounts/transfers", { token: manager, body: { idempotencyKey: randomUUID(), from: "drawer", to: "bank", amountCents: 5_000, reference: "DEPOT-SRCH-77" } })).status).toBe(200);
+    const find = async (account: string, q: string, token = manager) =>
+      (await t.call("GET", `/api/accounts/movements?account=${account}&q=${encodeURIComponent(q)}`, { token })).body as { items: MovementDto[]; total: number };
+    const mine = await find("drawer", "srch-77");
+    expect(mine.total).toBe(1);
+    expect(mine.items[0]).toMatchObject({ kind: "transfer_out", ref: { type: "transfer", reference: "DEPOT-SRCH-77" } });
+    expect((await find("bank", "DEPOT-SRCH")).items[0]).toMatchObject({ kind: "transfer_in" });
+    expect((await find("drawer", p.policyNumber)).items.map((m) => m.kind)).toEqual(["payment_cash"]);
+    expect((await find("drawer", "nabil searched")).total).toBe(1);
+    expect((await find("drawer", "zzz-nothing")).total).toBe(0);
+    // Who sees the drawer only: the client's payment yes; the manager's move by its reference, never.
+    const viewer = await employee("drawersearch", ["drawer_balance.view"]);
+    expect((await find("drawer", "DEPOT-SRCH-77", viewer)).total).toBe(0);
+    expect((await find("drawer", "nabil searched", viewer)).total).toBe(1);
+  });
+
   it("an expense paid from the bank shows no account to an employee; a supervisor without the bank pays from the drawer only", async () => {
     await receiveDrawer(t, manager);
     const e = (await addExpense(manager, 1_000)).body as ExpenseDto;

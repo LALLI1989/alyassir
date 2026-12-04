@@ -14,6 +14,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Input,
   Label,
   NativeSelect,
   Table,
@@ -61,11 +62,12 @@ export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
   const { t } = useTranslation();
   const { can } = useSession();
   const [status, setStatus] = useState<StatusFilter>(can("sup.confirm_collection") ? "in_collection" : "all");
+  const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [acting, setActing] = useState<{ payment: PaymentDto; action: "confirm" | "reject" } | null>(null);
   const list = useQuery({
-    queryKey: ["payments", status, page],
-    queryFn: () => api<PageOf<PaymentDto>>("GET", `/api/payments?status=${status}&page=${page}&pageSize=25`),
+    queryKey: ["payments", status, q, page],
+    queryFn: () => api<PageOf<PaymentDto>>("GET", `/api/payments?q=${encodeURIComponent(q)}&status=${status}&page=${page}&pageSize=25`),
     placeholderData: keepPreviousData,
   });
   const data = list.data;
@@ -74,12 +76,18 @@ export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
   return (
     <div>
       <PageHeader title={t("finance.paymentsTitle")} intro={t("finance.paymentsIntro")} actions={<DrawerBalance />} />
-      <div className="mb-3 grid max-w-xs gap-1">
-        <Label htmlFor="paymentStatus">{t("common.status")}</Label>
-        <NativeSelect id="paymentStatus" value={status} onChange={(e) => { setStatus(e.target.value as StatusFilter); setPage(1); }}>
-          <option value="all">{t("common.all")}</option>
-          {(["in_collection", "collected", "confirmed", "rejected", "cancelled"] as const).map((s) => <option key={s} value={s}>{t(`finance.paymentStatus.${s}`)}</option>)}
-        </NativeSelect>
+      <div className="mb-3 flex flex-wrap items-end gap-4">
+        <div className="grid w-full max-w-md gap-1">
+          <Label htmlFor="paymentSearch">{t("common.search")}</Label>
+          <Input id="paymentSearch" dir="auto" placeholder={t("finance.paymentsSearch")} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        </div>
+        <div className="grid gap-1">
+          <Label htmlFor="paymentStatus">{t("common.status")}</Label>
+          <NativeSelect id="paymentStatus" value={status} onChange={(e) => { setStatus(e.target.value as StatusFilter); setPage(1); }}>
+            <option value="all">{t("common.all")}</option>
+            {(["in_collection", "collected", "confirmed", "rejected", "cancelled"] as const).map((s) => <option key={s} value={s}>{t(`finance.paymentStatus.${s}`)}</option>)}
+          </NativeSelect>
+        </div>
       </div>
       <Card>
         <CardContent className="pt-5">
@@ -98,7 +106,7 @@ export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
             <TBody>
               {data?.items.length === 0 && (
                 <Tr>
-                  <Td colSpan={7} className="py-8 text-center text-muted-foreground">{t("common.empty")}</Td>
+                  <Td colSpan={7} className="py-8 text-center text-muted-foreground">{q.trim() ? t("common.noResults") : t("common.empty")}</Td>
                 </Tr>
               )}
               {data?.items.map((x) => (
@@ -201,10 +209,16 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
   const [paying, setPaying] = useState<string | null>(null);
   const canPay = can("payments.create") && can("payments.view");
   const [status, setStatus] = useState<"open" | "all">("open");
+  const [q, setQ] = useState("");
+  const searching = !clientId && q.trim() !== "";
   const [page, setPage] = useState(1);
   const list = useQuery({
-    queryKey: ["debts", clientId ?? "", status, page],
-    queryFn: () => api<PageOf<DebtDto> & { totalRemainingCents: number }>("GET", `/api/debts?status=${status}&page=${page}&pageSize=25${clientId ? `&clientId=${clientId}` : ""}`),
+    queryKey: ["debts", clientId ?? "", status, q, page],
+    queryFn: () =>
+      api<PageOf<DebtDto> & { totalRemainingCents: number }>(
+        "GET",
+        `/api/debts?status=${status}&page=${page}&pageSize=25${clientId ? `&clientId=${clientId}` : `&q=${encodeURIComponent(q)}`}`,
+      ),
     placeholderData: keepPreviousData,
   });
   const data = list.data;
@@ -227,7 +241,7 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
       <TBody>
         {data?.items.length === 0 && (
           <Tr>
-            <Td colSpan={9} className="py-8 text-center text-muted-foreground">{t("finance.noDebts")}</Td>
+            <Td colSpan={9} className="py-8 text-center text-muted-foreground">{searching ? t("common.noResults") : t("finance.noDebts")}</Td>
           </Tr>
         )}
         {data?.items.map((d) => (
@@ -277,6 +291,10 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
     <div>
       <PageHeader title={t("finance.debtsTitle")} intro={t("finance.debtsIntro")} />
       <div className="mb-3 flex flex-wrap items-end gap-4">
+        <div className="grid w-full max-w-md gap-1">
+          <Label htmlFor="debtSearch">{t("common.search")}</Label>
+          <Input id="debtSearch" dir="auto" placeholder={t("finance.debtsSearch")} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        </div>
         <div className="grid gap-1">
           <Label htmlFor="debtStatus">{t("common.status")}</Label>
           <NativeSelect id="debtStatus" value={status} onChange={(e) => { setStatus(e.target.value as "open" | "all"); setPage(1); }}>
@@ -284,7 +302,7 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
             <option value="all">{t("common.all")}</option>
           </NativeSelect>
         </div>
-        <p className="inline-flex gap-1 pb-2 text-sm font-medium">{t("finance.totalOpen")} <Money cents={data?.totalRemainingCents ?? 0} /></p>
+        <p className="inline-flex gap-1 pb-2 text-sm font-medium" data-testid="debts-total">{searching ? t("finance.totalResults") : t("finance.totalOpen")} <Money cents={data?.totalRemainingCents ?? 0} /></p>
       </div>
       <Card>
         <CardContent className="pt-5">{table}</CardContent>

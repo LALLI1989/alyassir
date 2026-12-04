@@ -13,10 +13,6 @@ import {
   validityOn,
 } from "@alyassir/domain";
 import {
-  normalizeDocumentNumber,
-  normalizeIdNumber,
-  normalizePhone,
-  normalizePlate,
   type CoveredVehicleDto,
   type Page,
   type PolicyDto,
@@ -25,6 +21,7 @@ import {
   type ValidityStatus,
 } from "@alyassir/shared";
 import { ApiException } from "../common/errors";
+import { clientIdsMatching, policyIdsMatching } from "../common/search";
 import { DatabaseService, type DbOrTx } from "../database.service";
 import { opDay, statusDay } from "../common/clock";
 import { currentPrice } from "./policy-core";
@@ -44,10 +41,6 @@ interface SummaryRow extends Record<string, unknown> {
   total_amount_cents: string | number;
   collection_status: PolicySummaryDto["collectionStatus"];
   total: number;
-}
-
-function like(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
 /** Read side of policies: lists, search and the full policy page (SPEC 11). */
@@ -115,17 +108,7 @@ export class PolicyReader {
     if (q.validity !== "all") filters.push(sql`validity = ${q.validity}`);
     if (q.endingWithinDays !== undefined) filters.push(sql`validity = 'active' AND sort_end <= ${addDays(today, q.endingWithinDays)}`);
     const text = q.q.trim();
-    if (text) {
-      const doc = normalizeDocumentNumber(text);
-      filters.push(sql`(
-        id IN (SELECT id FROM policies WHERE number_normalized LIKE ${like(doc)})
-        OR id IN (SELECT policy_id FROM certificates WHERE number_normalized LIKE ${like(doc)})
-        OR id IN (SELECT pp.policy_id FROM policy_periods pp JOIN period_vehicles pv ON pv.period_id = pp.id
-                  JOIN vehicles v ON v.id = pv.vehicle_id WHERE v.plate_normalized LIKE ${like(normalizePlate(text))})
-        OR client_id IN (SELECT id FROM clients WHERE full_name ILIKE ${like(text)} OR company_name ILIKE ${like(text)}
-                         OR id_normalized = ${normalizeIdNumber(text)} OR phone = ${normalizePhone(text)})
-      )`);
-    }
+    if (text) filters.push(sql`(id IN ${policyIdsMatching(text)} OR client_id IN ${clientIdsMatching(text)})`);
     const { items, total } = await this.query(filters, today, q.pageSize, (q.page - 1) * q.pageSize);
     return { items, total, page: q.page, pageSize: q.pageSize };
   }

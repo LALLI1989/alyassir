@@ -73,14 +73,18 @@ export const settlementFields = {
   refundAccount: z.enum(REFUND_ACCOUNTS).default("drawer"),
 };
 
+/** "q": client, policy, cheque number, transfer reference or receipt number (owner decision 04/12/2026). */
 export const paymentSearchSchema = z.object({
+  q: trimmed(100).default(""),
   status: z.enum(["all", "collected", "in_collection", "confirmed", "rejected", "cancelled"]).default("all"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(10).max(100).default(25),
 });
 export type PaymentSearch = z.infer<typeof paymentSearchSchema>;
 
+/** "q": client, policy or the client who answers for the debt (owner decision 04/12/2026). */
 export const debtSearchSchema = z.object({
+  q: trimmed(100).default(""),
   clientId: uuid.optional(),
   /** Debts of the policies a client answers for (owner decision 03/12/2026). */
   responsibleClientId: uuid.optional(),

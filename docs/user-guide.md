@@ -50,6 +50,7 @@
 - **القسط المتأخر:** موعده D، ومهلته يومان، ويصير **دينًا** في اليوم الثالث بعد موعده، مع رسالة للمدير.
 - **دفعة نقدية سُجّلت بالخطأ:** المدير يضغط «إلغاء الدفعة» ويكتب السبب، فيخرج المبلغ من الدرج ويعود المتبقي كما كان، ثم تُسجَّل الدفعة الصحيحة.
 - «الديون»: ما بقي على العملاء. التجديد لعميل عليه دين ممكن مع تحذير.
+- **البحث:** في «الديون» خانة «بحث» باسم العميل أو هاتفه أو رقم هويته، أو برقم البوليصة أو الترقيم، أو باسم المسؤول عن الدين، ويصير المجموع مجموع النتائج. وفي «الأداءات» خانة «بحث» باسم العميل أو رقم البوليصة أو رقم الشيك أو مرجع التحويل أو رقم الوصل.
 - **المسؤول عن الدين:** إذا جلب عميلٌ عميلًا جديدًا ولم يُحصَّل مبلغ بوليصته، اختر في خانة «المسؤول عن الدين» (عند الإصدار، أو من «تعديل» في صفحة البوليصة) العميلَ الذي جلبه. يجب أن يكون مسجّلًا في البرنامج.
   - للمتابعة فقط: الدين يبقى على بوليصة العميل الجديد، ولا يُحسب مرتين.
   - يظهر اسم المسؤول في صفحة البوليصة، وفي «الديون» و«التذكيرات» وتقرير «الأقساط والديون» (مع فلتر به).
@@ -66,14 +67,14 @@
 - عملية في الدرج بعد آخر إغلاق تجعل اليوم «يحتاج مراجعة» حتى يُقرّه المدير.
 
 ## 9. المتابعة
-- «التذكيرات»: البوالص القريبة من الانتهاء (30 يومًا)، الأقساط، الديون، الشيكات (3 أيام)، المصاريف المنتظرة، الرسائل، المطالبات بلا تحديث.
+- «التذكيرات»: البوالص القريبة من الانتهاء (30 يومًا)، الأقساط، الديون، الشيكات (3 أيام)، المصاريف المنتظرة، الرسائل، المطالبات بلا تحديث. خانة «بحث» في أعلاها تُبقي أسطر عميل أو بوليصة أو ترقيم أو شيك بعينه.
 - «المطالبات» ← «تسجيل مطالبة»: الحادث داخل مدة التغطية، ويُصرَّح به خلال **5 أيام** بحساب يوم الحادث (بعدها للمدير فقط بسبب). لا أثر مالي.
 - سجل التواصل و«واتساب» في ملف العميل: يفتح واتساب برسالة جاهزة، وأنت من يضغط «إرسال».
 - «الرسائل» و«طلبات التعديل»: الموظف يطلب عملية لا يملك صلاحيتها، فإن وافق المدير صار له إذن **لمرة واحدة ولمدة 24 ساعة** على ذلك السجل.
 
 ## 10. للمدير
 - «المستخدمون والصلاحيات»: الموظفون وصلاحياتهم (عرض / إنشاء / تعديل لكل وحدة)، والمشرف وصلاحياته الخاصة. لا حذف للمستخدمين، بل تعطيل.
-- «الحسابات»: الدرج والخزنة والبنك، «نقل المال»، الدفع لشركات التأمين، السحب من البنك. **الموظف لا يرى الخزنة ولا البنك.**
+- «الحسابات»: الدرج والخزنة والبنك، «نقل المال»، الدفع لشركات التأمين، السحب من البنك. **الموظف لا يرى الخزنة ولا البنك.** في الحركات خانة «بحث» برقم البوليصة أو العميل أو المرجع أو الشركة أو الملاحظة.
 - **«دفع لشركة تأمين»** يفتح صفحة **«تسوية الدفع للشركات»**:
   1. اختر الشركة و**الشهر** الذي تسوّيه (الشهر الماضي افتراضيًا). تظهر بوالص تلك الشركة غير المسدَّدة التي تبدأ في ذلك الشهر.
   2. لترى أيضًا ما بقي غير مسدَّد من الأشهر السابقة، أشّر على «أظهر أيضًا غير المسدَّد من الأشهر السابقة». ويمكنك البحث برقم البوليصة أو اسم العميل.
@@ -150,6 +151,7 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - **Échéance en retard** : date D, deux jours de grâce, elle devient un **impayé** le troisième jour, avec un message au gérant.
 - **Paiement en espèces saisi par erreur** : le gérant clique « Annuler le paiement » avec un motif ; le montant sort de la caisse et le reste dû redevient comme avant ; saisissez ensuite le bon paiement.
 - « Impayés » : ce que les clients doivent encore. Renouveler pour un client qui a un impayé est possible avec un avertissement.
+- **Recherche** : dans « Impayés », une case « Rechercher » par nom, téléphone ou pièce du client, n° de police ou immatriculation, ou nom du responsable de l'impayé ; le total devient celui des résultats. Dans « Paiements », une case « Rechercher » par client, n° de police, n° de chèque, référence du virement ou n° de reçu.
 - **Responsable de l'impayé** : si un client amène un nouveau client dont la police n'est pas encore payée, choisissez dans « Responsable de l'impayé » (à l'émission, ou par « Modifier » sur la page de la police) le client qui l'a amené. Il doit être enregistré dans le programme.
   - Suivi seulement : l'impayé reste sur la police du nouveau client et n'est jamais compté deux fois.
   - Le nom du responsable apparaît sur la page de la police, dans « Impayés », les « Rappels » et le rapport des échéances et impayés (avec un filtre).
@@ -166,14 +168,14 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - Une opération en caisse après la dernière clôture met le jour « à revoir » jusqu'à l'accord du gérant.
 
 ## 9. Suivi
-- « Rappels » : polices bientôt expirées (30 jours), échéances, impayés, chèques (3 jours), dépenses en attente, messages, sinistres sans mise à jour.
+- « Rappels » : polices bientôt expirées (30 jours), échéances, impayés, chèques (3 jours), dépenses en attente, messages, sinistres sans mise à jour. Une case « Rechercher » en haut garde les lignes d'un client, d'une police, d'une immatriculation ou d'un chèque.
 - « Sinistres » ← « Déclarer un sinistre » : dans la période de garantie, déclaré sous **5 jours**, jour du sinistre compris (ensuite gérant seulement, avec un motif). Sans effet financier.
 - Journal des contacts et « WhatsApp » dans la fiche client : ouvre WhatsApp avec un message prêt ; c'est vous qui cliquez « Envoyer ».
 - « Messages » et « Demandes de modification » : l'employé demande une opération qu'il n'a pas le droit de faire ; si le gérant accepte, il obtient une autorisation **unique valable 24 heures** sur ce dossier.
 
 ## 10. Pour le gérant
 - « Utilisateurs et droits » : les employés et leurs droits (voir / créer / modifier par module), le superviseur et ses pouvoirs. On ne supprime pas un utilisateur, on le désactive.
-- « Comptes » : caisse, coffre et banque, « Transférer », paiements aux compagnies, retraits bancaires. **Les employés ne voient ni le coffre ni la banque.**
+- « Comptes » : caisse, coffre et banque, « Transférer », paiements aux compagnies, retraits bancaires. **Les employés ne voient ni le coffre ni la banque.** Dans les mouvements, une case « Rechercher » par n° de police, client, référence, compagnie ou note.
 - **« Paiement à une compagnie »** ouvre la page **« Règlement des compagnies »** :
   1. Choisissez la compagnie et le **mois** à régler (par défaut le mois précédent). Les polices impayées de cette compagnie qui commencent ce mois-là s'affichent.
   2. Pour voir aussi les impayés des mois précédents, cochez « Afficher aussi les impayés des mois précédents ». Vous pouvez chercher par n° de police ou nom du client.

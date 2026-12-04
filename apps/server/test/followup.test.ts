@@ -190,6 +190,22 @@ describe("reminders (SPEC 18.2), by permission", () => {
     expect(mine.groups.map((g) => g.kind).filter((k) => ["policy_ending", "instalment_due", "claim_stale", "debt_open"].includes(k))).toEqual([]);
   });
 
+  it("the search box (04/12/2026): only the lines of that client or policy, in every group", async () => {
+    const client = await createClient(t, manager, { fullName: "Soufiane REMINDED", phone: "0655443322" });
+    const policy = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], {});
+    await setPeriod(t, policy.id, addDays(today(), -355), addDays(today(), 10));
+    const find = async (q: string) => (await t.call("GET", `/api/reminders?q=${encodeURIComponent(q)}`, { token: manager })).body as RemindersDto;
+    for (const q of [policy.policyNumber, "soufiane reminded", "0655 44 33 22"]) {
+      const r = await find(q);
+      const items = r.groups.flatMap((g) => g.items);
+      expect(items.length, q).toBeGreaterThan(0);
+      expect(items.every((i) => i.policyId === policy.id || i.clientId === client), q).toBe(true);
+      expect(r.groups.find((g) => g.kind === "policy_ending")?.items.map((i) => i.policyId), q).toEqual([policy.id]);
+      expect(r.total, q).toBe(r.groups.reduce((n, g) => n + g.count, 0));
+    }
+    expect((await find("zzz-nothing")).total).toBe(0);
+  });
+
   it("the manager changes the delays; a policy ending in 10 days leaves the list at 5", async () => {
     const emp = (await t.login("caller", "secret1")).accessToken;
     expect((await t.call("PUT", "/api/reminders/settings", { token: emp, body: { policyDays: 5, instalmentDays: 3, chequeDays: 3, claimDays: 7 } })).status).toBe(403);

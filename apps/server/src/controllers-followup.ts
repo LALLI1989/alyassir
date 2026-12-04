@@ -5,6 +5,7 @@ import {
   claimSearchSchema,
   claimUpdateSchema,
   contactCreateSchema,
+  reminderSearchSchema,
   reminderSettingsSchema,
   templateUpdateSchema,
   whatsappLinkSchema,
@@ -55,8 +56,8 @@ class RemindersController {
   /** Everyone: the service shows only what the user's permissions allow. */
   @Authenticated()
   @Get()
-  list(@CurrentUser() user: AuthUser) {
-    return this.reminders.list(user);
+  list(@CurrentUser() user: AuthUser, @Query() query: unknown) {
+    return this.reminders.list(user, parse(reminderSearchSchema, query).q);
   }
 
   @Authenticated()

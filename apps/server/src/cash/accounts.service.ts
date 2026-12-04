@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql, type SQL } from "drizzle-orm";
 import { schema, type AccountCode } from "@alyassir/db";
 import { businessDay, canSeeSafeAndBank, transferProblem } from "@alyassir/domain";
 import type { AccountDto, ListItemDto, MovementDto, MovementSearch, Page, PermissionCode, PolicyRemittanceDto, RemittanceCandidateDto } from "@alyassir/shared";
@@ -9,6 +9,7 @@ import { AccessService } from "../common/access.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { requestHash, rethrowConstraint } from "../common/db-errors";
 import { ApiException } from "../common/errors";
+import { clientIdsMatching, likePattern, policyIdsMatching } from "../common/search";
 import { DatabaseService, type Tx } from "../database.service";
 import { lockAccounts, post } from "../money/ledger";
 import { RealtimeService } from "../realtime/realtime.service";
@@ -75,7 +76,8 @@ export class AccountsService {
     const db = this.database.db;
     const where = sql`t.account_code = ${q.account}
       ${q.from ? sql`AND t.business_date >= ${q.from}::date` : sql``}
-      ${q.to ? sql`AND t.business_date <= ${q.to}::date` : sql``}`;
+      ${q.to ? sql`AND t.business_date <= ${q.to}::date` : sql``}
+      ${this.movementSearch(q.q.trim(), vault)}`;
     const res = await db.execute<Record<string, unknown>>(sql`
       SELECT t.id, t.group_id, t.account_code, t.amount_cents, t.kind, to_char(t.business_date, 'YYYY-MM-DD') AS business_date, t.created_at, t.note,
         u.display_name AS user_name,
@@ -150,6 +152,28 @@ export class AccountsService {
       return dto;
     });
     return { items, total: Number(total.rows[0]?.n ?? 0), page: q.page, pageSize: q.pageSize, balanceCents: acc?.balanceCents ?? 0 };
+  }
+
+  /**
+   * The search box of the movements (owner decision 04/12/2026): policy, client, reference, insurer,
+   * reason or note. Someone who may not know the safe and the bank sees the manager's moves of the
+   * drawer without their reference or note, so the search never looks there for them either.
+   */
+  private movementSearch(text: string, vault: boolean): SQL {
+    if (!text) return sql``;
+    const like = likePattern(text);
+    const managerMove = sql`(t.transfer_id IS NOT NULL OR t.insurer_payment_id IS NOT NULL OR t.withdrawal_id IS NOT NULL)`;
+    return sql`AND (
+      t.payment_id IN (SELECT id FROM payments WHERE client_id IN ${clientIdsMatching(text)} OR policy_id IN ${policyIdsMatching(text)})
+      OR t.refund_id IN (SELECT id FROM refunds WHERE policy_id IN ${policyIdsMatching(text)})
+      OR t.expense_id IN (SELECT e.id FROM expenses e JOIN expense_categories ec ON ec.id = e.category_id WHERE e.note ILIKE ${like} OR ec.name ILIKE ${like})
+      ${vault
+        ? sql`OR t.note ILIKE ${like}
+          OR t.transfer_id IN (SELECT id FROM transfers WHERE reference ILIKE ${like})
+          OR t.insurer_payment_id IN (SELECT ip.id FROM insurer_payments ip JOIN insurers i ON i.id = ip.insurer_id WHERE ip.reference ILIKE ${like} OR ip.note ILIKE ${like} OR i.name ILIKE ${like})
+          OR t.withdrawal_id IN (SELECT id FROM bank_withdrawals WHERE explanation ILIKE ${like} OR reference ILIKE ${like})`
+        : sql`OR (t.note ILIKE ${like} AND NOT ${managerMove})`}
+    )`;
   }
 
   /** Same key, same request: done once (SPEC 4.6). Returns true when it was already done. */

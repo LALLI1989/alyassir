@@ -44,7 +44,8 @@
     "continue": "Continuer",
     "change": "Changer",
     "latinHint": "En lettres latines, comme sur la pièce d'identité (ex. : Said EL IDRISSI).",
-    "status": "Statut"
+    "status": "Statut",
+    "noResults": "Aucun résultat pour cette recherche."
   },
   "theme": {
     "light": "Mode clair",
@@ -1068,7 +1069,10 @@
     "cancelPayOutHint": "Par défaut, le remboursement est déduit de l'impayé du client. Indiquez le motif si vous choisissez de payer.",
     "cancelAgainstDebt": "Déduit de l'impayé du client, le reste est payé",
     "cancelPayOut": "Payé depuis : {{account}}",
-    "clientGuaranteedDebts": "Il répond aussi d'impayés d'autres clients :"
+    "clientGuaranteedDebts": "Il répond aussi d'impayés d'autres clients :",
+    "debtsSearch": "Client (nom, téléphone, pièce), n° de police ou immatriculation, ou responsable de l'impayé",
+    "paymentsSearch": "Client, n° de police, n° de chèque, référence du virement ou n° de reçu",
+    "totalResults": "Total non soldé des résultats :"
   },
   "receipt": {
     "open": "Reçu",
@@ -1285,7 +1289,8 @@
     "coversMonth": "Mois concerné",
     "forMonth": "pour {{month}}",
     "periodsLinked": "Polices liées : {{n}}",
-    "remittanceSumHint": "Pour information seulement : le montant payé se saisit à la main."
+    "remittanceSumHint": "Pour information seulement : le montant payé se saisit à la main.",
+    "movementsSearch": "N° de police, client, référence, compagnie ou note"
   },
   "remittancePage": {
     "title": "Règlement des compagnies",
@@ -1386,7 +1391,8 @@
       "chequeDays": "Chèques avant échéance",
       "claimDays": "Sinistres sans mise à jour"
     },
-    "whatsappResponsible": "WhatsApp au responsable"
+    "whatsappResponsible": "WhatsApp au responsable",
+    "remindersSearch": "Client ou téléphone, n° de police ou immatriculation, n° de chèque ou de sinistre"
   },
   "dashboard": {
     "period": "Période",

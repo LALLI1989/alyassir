@@ -7,6 +7,7 @@ import { AuditService } from "../audit/audit.service";
 import { AccessService } from "../common/access.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
+import { likePattern } from "../common/search";
 import { DatabaseService } from "../database.service";
 import { DriveService } from "../backups/drive.service";
 
@@ -68,18 +69,28 @@ export class RemindersService {
     return this.settings();
   }
 
-  private async rows(query: ReturnType<typeof sql>): Promise<{ rows: Row[]; count: number }> {
-    const res = await this.database.db.execute<Row>(sql`SELECT *, count(*) OVER () AS total FROM (${query}) q LIMIT ${LIMIT}`);
+  /**
+   * One group's lines, the first LIMIT of them. With a search (owner decision 04/12/2026), only the
+   * lines whose client, phone, policy, plate, detail or responsible client contains the text, spaces
+   * ignored: the search looks at every line of the group, not only the ones shown.
+   */
+  private async rows(query: ReturnType<typeof sql>, text: string): Promise<{ rows: Row[]; count: number }> {
+    const search = text
+      ? sql`WHERE EXISTS (SELECT 1 FROM jsonb_each_text(to_jsonb(q)) f
+          WHERE f.key IN ('client_name', 'phone', 'policy_number', 'plate', 'detail', 'responsible_name')
+            AND (f.value ILIKE ${likePattern(text)} OR replace(f.value, ' ', '') ILIKE ${likePattern(text.replace(/\s+/g, ""))}))`
+      : sql``;
+    const res = await this.database.db.execute<Row>(sql`SELECT *, count(*) OVER () AS total FROM (${query}) q ${search} LIMIT ${LIMIT}`);
     return { rows: res.rows, count: Number(res.rows[0]?.total ?? 0) };
   }
 
-  async list(user: AuthUser): Promise<RemindersDto> {
+  async list(user: AuthUser, text = ""): Promise<RemindersDto> {
     const s = await this.settings();
     const today = businessDay(new Date());
     const can = (c: PermissionCode) => this.access.has(user, c);
     const groups: RemindersDto["groups"] = [];
     const add = async (kind: ReminderKind, query: ReturnType<typeof sql>, template: ReminderItemDto["template"]) => {
-      const { rows, count } = await this.rows(query);
+      const { rows, count } = await this.rows(query, text);
       if (count > 0) groups.push({ kind, count, items: rows.map((r) => item(kind, r, template)) });
     };
 
@@ -194,8 +205,8 @@ export class RemindersService {
         null,
       );
     }
-    // Phase 8A: once a week the manager looks at drive.google.com and presses "I checked".
-    if (user.role === "manager") {
+    // Phase 8A: once a week the manager looks at drive.google.com and presses "I checked" (not a search result).
+    if (user.role === "manager" && !text) {
       const drive = await this.drive.state();
       if (drive.confirmDue) {
         const week = weekMonday(today);

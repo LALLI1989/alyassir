@@ -96,6 +96,8 @@ export const reverseSchema = z.object({ idempotencyKey, kind: z.enum(["transfer"
 export const bankNegativeSchema = z.object({ allow: z.boolean() });
 export const movementSearchSchema = z.object({
   account: z.enum(ACCOUNT_CODES).default("drawer"),
+  /** Policy, client, reference, insurer, reason or note (owner decision 04/12/2026). */
+  q: trimmed(100).default(""),
   from: isoDate.optional(),
   to: isoDate.optional(),
   page: z.coerce.number().int().min(1).default(1),

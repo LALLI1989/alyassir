@@ -18,6 +18,7 @@ import { AuditService } from "../audit/audit.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { requestHash, rethrowConstraint } from "../common/db-errors";
 import { ApiException } from "../common/errors";
+import { clientIdsMatching, likePattern, policyIdsMatching } from "../common/search";
 import { DatabaseService, type Tx } from "../database.service";
 import { MessagesService } from "../messages/messages.service";
 import { RealtimeService } from "../realtime/realtime.service";
@@ -249,7 +250,17 @@ export class PaymentsService {
   }
 
   async list(q: PaymentSearch): Promise<Page<PaymentDto>> {
-    const where = q.status === "all" ? undefined : eq(schema.payments.status, q.status);
+    const p = schema.payments;
+    const text = q.q.trim();
+    const where = and(
+      q.status === "all" ? undefined : eq(p.status, q.status),
+      text
+        ? sql`(${p.clientId} IN ${clientIdsMatching(text)} OR ${p.policyId} IN ${policyIdsMatching(text)}
+            OR ${p.id} IN (SELECT payment_id FROM cheque_details WHERE number ILIKE ${likePattern(text)})
+            OR ${p.id} IN (SELECT payment_id FROM transfer_details WHERE reference ILIKE ${likePattern(text)})
+            OR ${p.receiptId} IN (SELECT id FROM receipts WHERE number ILIKE ${likePattern(text)}))`
+        : undefined,
+    );
     const [items, total] = await Promise.all([
       this.finance.paymentDtos(this.database.db, where, q.pageSize, (q.page - 1) * q.pageSize),
       this.database.db.select({ n: count() }).from(schema.payments).where(where),
@@ -265,6 +276,11 @@ export class PaymentsService {
       q.responsibleClientId ? sql`${d.policyId} IN (SELECT id FROM policies WHERE responsible_client_id = ${q.responsibleClientId})` : undefined,
       q.status === "open" ? eq(d.status, "open") : undefined,
       sql`(${d.amountCents} - ${d.paidCents} - ${d.writtenOffCents} > 0 OR ${d.status} <> 'open')`,
+      // The search box: the client, the policy, or the client who answers for it (04/12/2026).
+      q.q.trim()
+        ? sql`(${d.clientId} IN ${clientIdsMatching(q.q.trim())} OR ${d.policyId} IN ${policyIdsMatching(q.q.trim())}
+            OR ${d.policyId} IN (SELECT id FROM policies WHERE responsible_client_id IN ${clientIdsMatching(q.q.trim())}))`
+        : undefined,
     );
     const [items, totals] = await Promise.all([
       this.finance.debtDtos(this.database.db, where, q.pageSize, (q.page - 1) * q.pageSize),

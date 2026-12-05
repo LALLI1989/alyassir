@@ -58,12 +58,12 @@ const ALL_ACCOUNTS: AccountCode[] = ["drawer", "safe", "bank"];
 const ids = (list: string[]): SQL => sql.join(list.map((id) => sql`${id}::uuid`), sql`, `);
 
 /** Ledger rows of a record not reversed yet (a movement is reversed once at most). */
-interface Movement {
+type Movement = {
   id: string;
   account_code: AccountCode;
   amount_cents: string;
   business_date: string;
-}
+};
 
 @Injectable()
 export class CorrectionsService {

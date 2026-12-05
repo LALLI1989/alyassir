@@ -99,7 +99,9 @@ describe("dates", () => {
   });
 
   it("an instant belongs to its business day in Casablanca (the day a payment was confirmed)", () => {
-    expect(dayOf("2026-10-26T23:30:00Z")).toBe("2026-10-27");
-    expect(dayOf("2026-10-27T11:00:00Z")).toBe("2026-10-27");
+    for (const day of ["2026-01-15", "2026-07-15", "2026-10-27"]) {
+      expect(dayOf(businessDayBound(day, false) as string)).toBe(day);
+      expect(dayOf(businessDayBound(day, true) as string)).toBe(day);
+    }
   });
 });

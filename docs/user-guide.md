@@ -48,7 +48,7 @@
 - «تسجيل أداء»: لا يُقبل أكثر من المتبقي، ويُوزَّع على الأقدم أولًا. كل أداء يعطي **إيصالًا A5**.
 - الشيك والتحويل والبطاقة «قيد التحصيل» حتى يضغط المدير «تأكيد التحصيل» فيدخل البنك. «رفض» يعيد المبلغ دينًا ويُبلَّغ المدير.
 - **القسط المتأخر:** موعده D، ومهلته يومان، ويصير **دينًا** في اليوم الثالث بعد موعده، مع رسالة للمدير.
-- **دفعة نقدية سُجّلت بالخطأ:** المدير يضغط «إلغاء الدفعة» ويكتب السبب، فيخرج المبلغ من الدرج ويعود المتبقي كما كان، ثم تُسجَّل الدفعة الصحيحة.
+- **أداء سُجّل خطأً:** المدير يضغط «تصحيح» على الأداء ويكتب ما كان فعلًا، أو «حذف» إن لم يحدث أصلًا (انظر «التصحيح» في القسم 10).
 - «الديون»: ما بقي على العملاء. التجديد لعميل عليه دين ممكن مع تحذير.
 - **البحث:** في «الديون» خانة «بحث» باسم العميل أو هاتفه أو رقم هويته، أو برقم البوليصة أو الترقيم، أو باسم المسؤول عن الدين، ويصير المجموع مجموع النتائج. وفي «الأداءات» خانة «بحث» باسم العميل أو رقم البوليصة أو رقم الشيك أو مرجع التحويل أو رقم الوصل.
 - **المسؤول عن الدين:** إذا جلب عميلٌ عميلًا جديدًا ولم يُحصَّل مبلغ بوليصته، اختر في خانة «المسؤول عن الدين» (عند الإصدار، أو من «تعديل» في صفحة البوليصة) العميلَ الذي جلبه. يجب أن يكون مسجّلًا في البرنامج.
@@ -96,6 +96,13 @@
   - داخل البوليصة الواحدة أدخل العمليات **من الأقدم إلى الأحدث**. «الإدخال السريع»: احفظ وانتقل للتالية بـ `Ctrl+Enter`.
   - راجع قائمة الفحص (الأرصدة، الأيام السالبة، الأقساط المتأخرة، الشيكات)، ثم «بدء العمل الحي» بكلمة المرور وعبارة: **تمت كل الادخالات القديمة**.
   - بعده: بوليصة قديمة نُسيت يُدخلها المدير وحده بسبب مكتوب، ومالها في درج اليوم.
+- **التصحيح (للمدير وحده):** أزرار «تصحيح» و«حذف» لا يراها غير المدير، وكل تصحيح يطلب سببًا مكتوبًا يُحفظ في «سجل التدقيق» مع القيم قبله وبعده.
+  - **البوليصة:** في صفحتها، «تصحيح» في سطر كل فترة (أي فترة وبأي حالة): العميل، والنوع ومعه الشركة، والرقم، والبداية والانتهاء والمدة، والمبلغ. تتبع تاريخَ البداية الشهاداتُ والأقساطُ. وعند تغيير العميل تنتقل البوليصة إليه مع مركباتها وأداءاتها وديونها ووصولاتها ومطالباتها.
+  - **الأقساط غير المسددة:** «تصحيح الأقساط» في قسم الأداءات بصفحة البوليصة: التواريخ والمبالغ، ويبقى المجموع كما هو (يظهر الفرق).
+  - **الأداء:** «تصحيح» أو «حذف» في صفحة البوليصة وفي «الأداءات». يبقى الأداء الخاطئ ظاهرًا «ملغى» بعلامة «تصحيح» ووصله «ملغى»، ويأخذ الصحيح وصلًا جديدًا. للشيك والتحويل والبطاقة: «قيد التحصيل» أو «مؤكد» بتاريخ التأكيد.
+  - **المصروف المعتمد:** «تصحيح» أو «حذف» في «المصاريف». **نقل المال والدفع لشركة والسحب من البنك:** «تصحيح» في حركات «الحسابات».
+  - **المطالبة:** «تصحيح» (البوليصة وتاريخ الحادث والتصريح). **المركبة:** «تغيير المالك» في ملف العميل، إن لم تكن في بوليصة.
+  - **المال يُصحَّح بتاريخه:** البرنامج لا يمحو شيئًا؛ يعكس الحركة الخاطئة بتاريخها ويكتب الصحيحة بتاريخها، فتصح الأرصدة وأرصدة كل يوم. بعد بدء العمل الحي يصير اليوم المغلق الذي يمسّه تصحيح «يحتاج مراجعة».
 
 ---
 
@@ -149,7 +156,7 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - « Enregistrer un paiement » : jamais plus que le reste dû ; réparti des plus anciens aux plus récents. Chaque paiement donne un **reçu A5**.
 - Chèque, virement et carte restent « En cours d'encaissement » jusqu'à « Confirmer l'encaissement » par le gérant (le montant entre en banque). « Rejeter » remet le montant en impayé et avertit le gérant.
 - **Échéance en retard** : date D, deux jours de grâce, elle devient un **impayé** le troisième jour, avec un message au gérant.
-- **Paiement en espèces saisi par erreur** : le gérant clique « Annuler le paiement » avec un motif ; le montant sort de la caisse et le reste dû redevient comme avant ; saisissez ensuite le bon paiement.
+- **Paiement saisi par erreur** : le gérant clique « Corriger » sur le paiement et saisit ce qui a eu lieu, ou « Supprimer » s'il n'a jamais eu lieu (voir « Corrections » dans la partie 10).
 - « Impayés » : ce que les clients doivent encore. Renouveler pour un client qui a un impayé est possible avec un avertissement.
 - **Recherche** : dans « Impayés », une case « Rechercher » par nom, téléphone ou pièce du client, n° de police ou immatriculation, ou nom du responsable de l'impayé ; le total devient celui des résultats. Dans « Paiements », une case « Rechercher » par client, n° de police, n° de chèque, référence du virement ou n° de reçu.
 - **Responsable de l'impayé** : si un client amène un nouveau client dont la police n'est pas encore payée, choisissez dans « Responsable de l'impayé » (à l'émission, ou par « Modifier » sur la page de la police) le client qui l'a amené. Il doit être enregistré dans le programme.
@@ -197,3 +204,10 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   - dans une même police, saisissez les opérations **de la plus ancienne à la plus récente**. « Saisie rapide » : enregistrer et passer à la suivante avec `Ctrl+Enter` ;
   - vérifiez la liste de contrôle (soldes, jours négatifs, échéances en retard, chèques), puis « Commencer le travail réel » avec le mot de passe et la phrase : **Toutes les anciennes saisies sont faites** ;
   - ensuite : une ancienne police oubliée se saisit par le gérant seul, avec un motif écrit, et son argent entre dans la caisse du jour.
+- **Corrections (gérant seul)** : les boutons « Corriger » et « Supprimer » ne sont visibles que du gérant, et chaque correction demande un motif écrit, gardé dans le « Journal d'audit » avec les valeurs avant et après.
+  - **Police** : sur sa page, « Corriger » sur la ligne de chaque période (n'importe laquelle, quel que soit son état) : client, type et donc compagnie, numéro, début, fin et durée, montant. Les attestations et les échéances suivent la date de début. Si le client change, la police passe chez lui avec ses véhicules, paiements, dettes, reçus et sinistres ;
+  - **échéances non payées** : « Corriger les échéances » dans la partie paiements de la page de la police : dates et montants, le total reste le même (l'écart s'affiche) ;
+  - **paiement** : « Corriger » ou « Supprimer » sur la page de la police et dans « Paiements ». Le paiement erroné reste visible « annulé » avec la marque « Correction » et son reçu est annulé ; le bon reçoit un nouveau reçu. Chèque, virement ou carte : « en cours d'encaissement » ou « confirmé » à sa date ;
+  - **dépense approuvée** : « Corriger » ou « Supprimer » dans « Dépenses ». **Transfert, versement à une compagnie, retrait bancaire** : « Corriger » dans les mouvements des « Comptes » ;
+  - **sinistre** : « Corriger » (police, date de l'accident et de la déclaration). **Véhicule** : « Changer de propriétaire » dans la fiche client, s'il n'est sur aucune police ;
+  - **l'argent est corrigé à sa date** : rien n'est effacé ; le programme annule le mouvement erroné à sa date et enregistre le bon à la sienne, donc les soldes et les soldes de chaque jour deviennent justes. Après le début du travail réel, un jour clôturé touché par une correction passe « À revoir ».

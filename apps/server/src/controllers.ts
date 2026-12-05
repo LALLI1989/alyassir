@@ -34,6 +34,7 @@ import { FOLLOWUP_CONTROLLERS } from "./controllers-followup";
 import { REPORT_CONTROLLERS } from "./controllers-reports";
 import { BACKUP_CONTROLLERS } from "./controllers-backups";
 import { HISTORICAL_CONTROLLERS } from "./controllers-historical";
+import { CORRECTIONS_CONTROLLERS } from "./controllers-corrections";
 import { AllowedDuringUsbBlock } from "./backups/maintenance.guard";
 import { AllowedBeforeGoLive } from "./historical/historical.guard";
 import { AuthService } from "./auth/auth.service";
@@ -399,4 +400,5 @@ export const CONTROLLERS = [
   ...REPORT_CONTROLLERS,
   ...BACKUP_CONTROLLERS,
   ...HISTORICAL_CONTROLLERS,
+  ...CORRECTIONS_CONTROLLERS,
 ];

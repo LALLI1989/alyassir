@@ -5,6 +5,7 @@ import type { ClientDto, ClientFileDto, VehicleDto } from "@alyassir/shared";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { PageHeader } from "../components/common";
+import { CorrectionHost, type CorrectionTarget } from "../components/corrections";
 import { Code, Money, ValidityBadge, formatDay } from "../components/insurance";
 import { ErrorMessage } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
@@ -26,8 +27,9 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
 
 export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) => void }) {
   const { t } = useTranslation();
-  const { can } = useSession();
+  const { can, isManager } = useSession();
   const queries = useQueryClient();
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   const [dialog, setDialog] = useState<{ kind: "edit" } | { kind: "vehicle"; vehicle?: VehicleDto } | null>(null);
   const file = useQuery({ queryKey: ["client", id], queryFn: () => api<ClientFileDto>("GET", `/api/clients/${id}`) });
   const archive = useMutation({
@@ -112,7 +114,13 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                         )}
                       </Td>
                       <Td className="text-end">
-                        <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "vehicle", vehicle: v })}>{t("common.edit")}</Button>
+                        <span className="inline-flex gap-1">
+                          <Button size="sm" variant="outline" onClick={() => setDialog({ kind: "vehicle", vehicle: v })}>{t("common.edit")}</Button>
+                          {/* Entered under the wrong client: the manager moves it (05/12/2026). */}
+                          {isManager && (
+                            <Button size="sm" variant="outline" data-testid="vehicle-owner-button" onClick={() => setCorrecting({ kind: "vehicle", vehicle: v })}>{t("corrections.vehicle.button")}</Button>
+                          )}
+                        </span>
                       </Td>
                     </Tr>
                   ))}
@@ -237,6 +245,7 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
           {dialog?.kind === "vehicle" && <VehicleDialog clientId={client.id} vehicle={dialog.vehicle} onCancel={() => setDialog(null)} onDone={() => setDialog(null)} />}
         </DialogContent>
       </Dialog>
+      <CorrectionHost target={correcting} onClose={() => setCorrecting(null)} />
     </div>
   );
 }

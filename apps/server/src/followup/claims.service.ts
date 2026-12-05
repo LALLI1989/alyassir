@@ -11,7 +11,7 @@ import { DatabaseService, type DbOrTx } from "../database.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { isHistorical, opDay } from "../common/clock";
 
-const PROBLEM: Record<ClaimDateProblem, ErrorCode> = {
+export const PROBLEM: Record<ClaimDateProblem, ErrorCode> = {
   accident_in_future: "CLAIM_ACCIDENT_IN_FUTURE",
   before_start: "CLAIM_BEFORE_START",
   annulled: "CLAIM_POLICY_ANNULLED",
@@ -109,7 +109,7 @@ export class ClaimsService {
   }
 
   /** The period that covered the accident day, and the problem with it (if any). */
-  private async check(db: DbOrTx, policyId: string, accidentDate: string, today: string): Promise<{ periodId: string; problem: ClaimDateProblem | null }> {
+  async check(db: DbOrTx, policyId: string, accidentDate: string, today: string): Promise<{ periodId: string; problem: ClaimDateProblem | null }> {
     const periods = await db.select().from(schema.policyPeriods).where(eq(schema.policyPeriods.policyId, policyId)).orderBy(asc(schema.policyPeriods.seq));
     if (!periods.length) throw new ApiException("NOT_FOUND");
     // The period whose dates contain the accident; otherwise the nearest one tells why it is refused.

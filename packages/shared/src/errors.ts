@@ -122,6 +122,16 @@ export const ERROR_CODES = [
   // Phase 8A: the manager's recovery code.
   "RECOVERY_INVALID",
   "RECOVERY_LOCKED",
+  // Owner decision 05/12/2026: the manager's corrections.
+  "DATE_OUT_OF_RANGE",
+  "PERIODS_OVERLAP",
+  "AMOUNT_CLOSED_PERIOD",
+  "AMOUNT_BELOW_PAID",
+  "INSURER_PAYMENT_COVERS",
+  "VEHICLE_SHARED",
+  "VEHICLE_HAS_POLICIES",
+  "PAYMENT_NOT_CORRECTABLE",
+  "INSTALMENT_TOTAL_MISMATCH",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

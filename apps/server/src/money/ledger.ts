@@ -7,7 +7,7 @@ import { asc, inArray, sql } from "drizzle-orm";
 import { schema, type AccountCode, type TransactionKind } from "@alyassir/db";
 import { ApiException } from "../common/errors";
 import type { Tx } from "../database.service";
-import { isHistorical, moneyDayOf } from "../common/clock";
+import { correctionId, isHistorical, moneyDayOf } from "../common/clock";
 
 const ORDER: Record<AccountCode, number> = { drawer: 1, safe: 2, bank: 3 };
 
@@ -31,7 +31,8 @@ export async function lockAccounts(
   opts: { holder?: string } = {},
 ): Promise<Map<AccountCode, typeof schema.accounts.$inferSelect>> {
   // Historical entry (SPEC 22): no drawer sessions for past days; cash goes to the drawer directly.
-  if (opts.holder && codes.includes("drawer") && !isHistorical()) await requireDrawerHolder(tx, opts.holder);
+  // A manager's correction (05/12/2026) fixes the past: it needs no drawer received today.
+  if (opts.holder && codes.includes("drawer") && !isHistorical() && !correctionId()) await requireDrawerHolder(tx, opts.holder);
   const unique = [...new Set(codes)].sort((a, b) => ORDER[a] - ORDER[b]);
   const rows = await tx.select().from(schema.accounts).where(inArray(schema.accounts.code, unique)).orderBy(asc(schema.accounts.lockOrder)).for("update");
   return new Map(rows.map((r) => [r.code, r]));
@@ -70,8 +71,9 @@ export async function post(tx: Tx, m: Movement): Promise<number> {
     RETURNING balance_cents`);
   if (!res.rows[0]) throw new ApiException("INSUFFICIENT_BALANCE");
   // Every drawer movement belongs to the open session, if there is one (per-person detail at closing).
+  // A manager's correction fixes another day: it belongs to no session (owner decision 05/12/2026).
   let sessionId: string | null = null;
-  if (m.account === "drawer" && !historical) {
+  if (m.account === "drawer" && !historical && !correctionId()) {
     const open = await tx.execute<{ id: string }>(sql`SELECT id FROM drawer_sessions WHERE status = 'open'`);
     sessionId = open.rows[0]?.id ?? null;
   }
@@ -95,6 +97,7 @@ export async function post(tx: Tx, m: Movement): Promise<number> {
       userId: m.userId,
       note: m.note ?? null,
       isHistorical: historical,
+      correctionId: correctionId(),
     })
     .returning({ id: schema.financialTransactions.id });
   if (!row) throw new ApiException("INTERNAL");

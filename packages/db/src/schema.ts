@@ -484,6 +484,8 @@ export const payments = pgTable("payments", {
   enteredAt: ts("entered_at").notNull().defaultNow(),
   createdAt: ts("created_at").notNull().defaultNow(),
   version: integer("version").notNull().default(1),
+  /** Cancelled by a manager's correction, or recorded by one in place of the wrong payment (05/12/2026). */
+  correctionId: uuid("correction_id"),
 });
 
 export const paymentAllocations = pgTable("payment_allocations", {
@@ -562,6 +564,8 @@ export const financialTransactions = pgTable("financial_transactions", {
   isHistorical: boolean("is_historical").notNull().default(false),
   enteredAt: ts("entered_at").notNull().defaultNow(),
   createdAt: ts("created_at").notNull().defaultNow(),
+  /** Written by a manager's correction (owner decision 05/12/2026): the reversal and the right movement share it. */
+  correctionId: uuid("correction_id"),
 });
 
 export const jobRuns = pgTable(

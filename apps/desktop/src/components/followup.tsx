@@ -28,6 +28,7 @@ import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
 import { Field } from "./common";
+import { CorrectionButton, CorrectionHost, type CorrectionTarget } from "./corrections";
 import { Code, Money, MoneyInput, formatDay } from "./insurance";
 
 // ---------------------------------------------------------------- WhatsApp (SPEC 18.4)
@@ -263,8 +264,10 @@ export function ClaimsList({ clientId, policyId, onOpenPolicy }: { clientId?: st
 
 export function ClaimsTable({ rows, onEdit, onOpenPolicy }: { rows: ClaimDto[]; onEdit: (c: ClaimDto) => void; onOpenPolicy?: (id: string) => void }) {
   const { t } = useTranslation();
-  const { can } = useSession();
+  const { can, isManager } = useSession();
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   return (
+    <>
     <Table data-testid="claims">
       <THead>
         <Tr>
@@ -303,11 +306,19 @@ export function ClaimsTable({ rows, onEdit, onOpenPolicy }: { rows: ClaimDto[]; 
                 {c.lateReason && <Badge variant="outline">{t("followup.lateDeclared")}</Badge>}
               </span>
             </Td>
-            <Td className="text-end">{can("claims.edit") && <Button size="sm" variant="outline" onClick={() => onEdit(c)}>{t("common.edit")}</Button>}</Td>
+            <Td className="text-end">
+              <span className="inline-flex gap-1">
+                {can("claims.edit") && <Button size="sm" variant="outline" onClick={() => onEdit(c)}>{t("common.edit")}</Button>}
+                {/* The manager's corrections (05/12/2026): the policy and the dates of a claim. */}
+                {isManager && <CorrectionButton testId="correct-claim-button" onClick={() => setCorrecting({ kind: "claim", claim: c })} />}
+              </span>
+            </Td>
           </Tr>
         ))}
       </TBody>
     </Table>
+    <CorrectionHost target={correcting} onClose={() => setCorrecting(null)} />
+    </>
   );
 }
 

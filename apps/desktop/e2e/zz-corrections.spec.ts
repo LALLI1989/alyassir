@@ -40,7 +40,7 @@ test("the manager corrects a policy's start date and a payment's amount", async 
   const madeClient = await request.post(`${API}/api/clients`, { headers: auth, data: { kind: "individual", fullName: "Hamid CORRIGE", idType: "cin", idNumber: "CR778899", phone: "0660778899" } });
   expect(madeClient.ok(), await madeClient.text()).toBe(true);
   const client = await madeClient.json();
-  const madeVehicle = await request.post(`${API}/api/vehicles`, { headers: auth, data: { clientId: client.id, plateType: "ww", plate: "WW778899", fiscalPower: 5, fuel: "petrol", brand: "Yamaha" } });
+  const madeVehicle = await request.post(`${API}/api/vehicles`, { headers: auth, data: { clientId: client.id, plateType: "ww", plate: "WW667711", fiscalPower: 5, fuel: "petrol", brand: "Yamaha" } });
   expect(madeVehicle.ok(), await madeVehicle.text()).toBe(true);
   const vehicle = await madeVehicle.json();
   const created = await request.post(`${API}/api/policies`, {

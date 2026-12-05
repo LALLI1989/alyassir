@@ -50,6 +50,7 @@ import { ClientDebtWarning, PolicyFinanceSection, useFinance } from "./PolicyFin
 import type { Page } from "./Shell";
 import { ResponsibleField } from "./Policies";
 import { VehicleDialog } from "./Vehicles";
+import { openAttr } from "../lib/windows";
 
 type OperationKind = "renew" | "lateRenew" | "change" | "edit" | "vehicleChange" | "plateChange" | "duplicate" | "fleetAdd" | "fleetRemove" | "annul" | "cancel" | "custom";
 
@@ -875,19 +876,19 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
       <PageHeader
         title={`${t("policies.number")} ${p.policyNumber}`}
         intro={`${p.insurerName} — ${p.typeName}`}
-        actions={<Button variant="ghost" onClick={() => onOpen({ kind: "policies" })}>{t("policies.back")}</Button>}
+        actions={<Button variant="ghost" onClick={() => onOpen({ kind: "policies" })} {...openAttr({ kind: "policies" })}>{t("policies.back")}</Button>}
       />
 
       <Card>
         <CardContent className="grid gap-4 pt-5 sm:grid-cols-2 lg:grid-cols-4">
           <Info label={t("policies.validity")}><ValidityBadge validity={p.validity} /></Info>
           <Info label={t("policies.client")}>
-            <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.clientId })}><span dir="auto">{p.clientName}</span></Button>
+            <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.clientId })} {...openAttr({ kind: "client", id: p.clientId })}><span dir="auto">{p.clientName}</span></Button>
           </Info>
           {p.responsibleClient && (
             <Info label={t("policies.responsible")}>
               <span className="flex flex-wrap items-center gap-2" data-testid="policy-responsible">
-                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.responsibleClient?.id as string })}><span dir="auto">{p.responsibleClient.name}</span></Button>
+                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.responsibleClient?.id as string })} {...openAttr({ kind: "client", id: p.responsibleClient?.id as string })}><span dir="auto">{p.responsibleClient.name}</span></Button>
                 {p.responsibleClient.phone && <WhatsappButton clientId={p.clientId} policyId={p.id} toResponsible />}
               </span>
             </Info>
@@ -904,12 +905,12 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
 
       {p.replaces && (
         <Alert>
-          <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: p.replaces?.id as string })}>{t("policies.replaces", { number: p.replaces.policyNumber })}</Button>
+          <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: p.replaces?.id as string })} {...openAttr({ kind: "policy", id: p.replaces?.id as string })}>{t("policies.replaces", { number: p.replaces.policyNumber })}</Button>
         </Alert>
       )}
       {p.replacedBy && (
         <Alert variant="warning">
-          <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: p.replacedBy?.id as string })}>{t("policies.replacedBy", { number: p.replacedBy.policyNumber })}</Button>
+          <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: p.replacedBy?.id as string })} {...openAttr({ kind: "policy", id: p.replacedBy?.id as string })}>{t("policies.replacedBy", { number: p.replacedBy.policyNumber })}</Button>
         </Alert>
       )}
       {a.renewalMode === "renewal" && !a.alreadyReplaced && <Alert>{t("policies.renewInfo", { last: formatDay(a.renewalLastDay), start: formatDay(a.nextStartDate) })}</Alert>}

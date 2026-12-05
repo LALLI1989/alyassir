@@ -14,6 +14,7 @@ import { AuditService } from "../audit/audit.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
 import { DatabaseService, type DbOrTx } from "../database.service";
+import { RealtimeService } from "../realtime/realtime.service";
 import { SettingsService } from "../settings/settings.service";
 import { SERVER_VERSION } from "../version";
 import { burnTime, hashPassword, newRefreshToken, sha256, verifyPassword } from "./passwords";
@@ -22,6 +23,13 @@ import { burnTime, hashPassword, newRefreshToken, sha256, verifyPassword } from 
 const SESSION_MAX_DAYS = 7;
 /** Activity is written at most this often, to keep requests cheap. */
 const ACTIVITY_WRITE_MS = 30_000;
+/** Why a session ended when the same account signed in on another computer (owner decision 05/12/2026). */
+export const SIGNED_IN_ELSEWHERE = "signed_in_elsewhere";
+
+/** The code a computer gets for a session that was ended: its own message for a sign-in elsewhere. */
+function endedCode(reason: string | null | undefined): "SIGNED_IN_ELSEWHERE" | "UNAUTHENTICATED" {
+  return reason === SIGNED_IN_ELSEWHERE ? "SIGNED_IN_ELSEWHERE" : "UNAUTHENTICATED";
+}
 
 interface TokenPayload {
   sub: string;
@@ -37,6 +45,7 @@ export class AuthService {
     @Inject(JwtService) private readonly jwt: JwtService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(SettingsService) private readonly settings: SettingsService,
+    @Inject(RealtimeService) private readonly realtime: RealtimeService,
   ) {}
 
   async grantedCodes(db: DbOrTx, userId: string): Promise<string[]> {
@@ -110,14 +119,27 @@ export class AuthService {
         })
         .returning({ id: schema.sessions.id });
       if (!session) throw new ApiException("INTERNAL");
-      await this.audit.record(tx, ctx, { action: "auth.login", entityType: "session", entityId: session.id }, user.id);
-      return { user, sessionId: session.id, refreshToken: refresh.token, me: await this.me(tx, user) };
+      // One account, one computer (owner decision 05/12/2026), the manager's too: every other open
+      // session of this account ends now. That computer learns it at once (its live link is cut).
+      const ended = await tx
+        .update(schema.sessions)
+        .set({ revokedAt: now, revokedReason: SIGNED_IN_ELSEWHERE })
+        .where(and(eq(schema.sessions.userId, user.id), ne(schema.sessions.id, session.id), isNull(schema.sessions.revokedAt)))
+        .returning({ id: schema.sessions.id, device: schema.sessions.device });
+      await this.audit.record(
+        tx,
+        ctx,
+        { action: "auth.login", entityType: "session", entityId: session.id, after: { device: ctx.device, endedSessions: ended.map((s) => s.device) } },
+        user.id,
+      );
+      return { user, sessionId: session.id, refreshToken: refresh.token, me: await this.me(tx, user), ended: ended.map((s) => s.id) };
     });
 
     if (outcome.error) {
       const extra = outcome.error === "ACCOUNT_LOCKED" && outcome.lockedUntil ? { lockedUntil: outcome.lockedUntil.toISOString() } : {};
       throw new ApiException(outcome.error, extra);
     }
+    if (outcome.ended.length) this.realtime.disconnectSessions(outcome.ended);
     return {
       accessToken: this.accessToken(outcome.user.id, outcome.sessionId),
       refreshToken: outcome.refreshToken,
@@ -139,7 +161,7 @@ export class AuthService {
         .innerJoin(schema.users, eq(schema.users.id, s.userId))
         .where(eq(s.refreshTokenHash, sha256(refreshToken)))
         .for("update", { of: s });
-      if (!row || row.session.revokedAt) return { error: "UNAUTHENTICATED" as const };
+      if (!row || row.session.revokedAt) return { error: endedCode(row?.session.revokedReason) };
       if (!row.user.isActive) return { error: "ACCOUNT_DISABLED" as const };
       if (row.session.expiresAt < now || isIdleExpired(row.session.lastActivityAt, idle, now)) {
         await tx.update(s).set({ revokedAt: now, revokedReason: "idle" }).where(eq(s.id, row.session.id));
@@ -186,7 +208,7 @@ export class AuthService {
       .from(s)
       .innerJoin(schema.users, eq(schema.users.id, s.userId))
       .where(and(eq(s.id, payload.sid), eq(s.userId, payload.sub)));
-    if (!row || row.session.revokedAt) throw new ApiException("UNAUTHENTICATED");
+    if (!row || row.session.revokedAt) throw new ApiException(endedCode(row?.session.revokedReason));
     if (!row.user.isActive) throw new ApiException("ACCOUNT_DISABLED");
     const now = new Date();
     const idle = await this.settings.idleTimeoutMinutes();
@@ -235,9 +257,10 @@ export class AuthService {
   }
 
   /** For realtime connections: same checks, no activity update. */
-  async socketUserId(token: string): Promise<string | null> {
+  async socketSession(token: string): Promise<{ userId: string; sessionId: string } | null> {
     try {
-      return (await this.authenticate(token, false)).id;
+      const user = await this.authenticate(token, false);
+      return { userId: user.id, sessionId: user.sessionId };
     } catch {
       return null;
     }

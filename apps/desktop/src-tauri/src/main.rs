@@ -3,9 +3,11 @@
 
 //! Desktop shell. All traffic to the server goes through Rust (pinned certificate). Tokens stay
 //! here, never in the web view. The UI talks to these commands through src/adapters/tauri.ts.
+//! Several windows (05/12/2026) share this one session: the tokens are kept once, here.
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,13 +15,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use server_link::socket::{SocketEnd, SocketEvent};
 use server_link::{Health, LinkError, Probe, Server};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::Mutex;
 
 const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EVENT_CHANGED: &str = "alyassir://changed";
 const EVENT_LINK: &str = "alyassir://link";
 const EVENT_SESSION_ENDED: &str = "alyassir://session-ended";
+/// Told to every window when one of them signs out (not an error).
+const SIGNED_OUT: &str = "SIGNED_OUT";
+/// The title of every window: the program's name.
+const WINDOW_TITLE: &str = "وكالتي";
+/// Extra windows are named view-1, view-2... (see capabilities/default.json).
+static NEXT_WINDOW: AtomicU32 = AtomicU32::new(1);
 
 /// The confirmed server, saved on this computer (SPEC 6.2).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -210,7 +218,7 @@ async fn end_session(app: &AppHandle, shared: &Shared, code: &str) {
 }
 
 #[tauri::command]
-async fn api_logout(state: State<'_, Shared>) -> Result<(), Value> {
+async fn api_logout(app: AppHandle, state: State<'_, Shared>) -> Result<(), Value> {
     let (server, access) = {
         let mut session = state.lock().await;
         if let Some(task) = session.socket.take() {
@@ -222,7 +230,49 @@ async fn api_logout(state: State<'_, Shared>) -> Result<(), Value> {
     if let (Some(server), Some(access)) = (server, access) {
         let _ = server.send("POST", "/api/auth/logout", None, &headers(Some(&access), true)).await;
     }
+    // The other windows close (or show the sign-in screen, for the first one).
+    let _ = app.emit(EVENT_SESSION_ENDED, json!({ "code": SIGNED_OUT }));
     Ok(())
+}
+
+/// True when someone is signed in: a new window then takes this session instead of asking again.
+#[tauri::command]
+async fn has_session(state: State<'_, Shared>) -> Result<bool, ()> {
+    Ok(state.lock().await.tokens.is_some())
+}
+
+/// Letters kept as they are in the window's address; everything else is %-encoded.
+fn encode_component(text: &str) -> String {
+    text.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// Opens another window of the program on a page (a right click, "open in another window").
+/// Async: creating a window from a synchronous command blocks on Windows.
+#[tauri::command]
+async fn open_window(app: AppHandle, view: String) -> Result<(), String> {
+    if view.is_empty() || view.len() > 400 || !view.starts_with('{') {
+        return Err("invalid view".into());
+    }
+    let label = format!("view-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
+    let url = format!("index.html#view={}", encode_component(&view));
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
+        .title(WINDOW_TITLE)
+        .inner_size(1100.0, 720.0)
+        .min_inner_size(720.0, 520.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// An extra window closes itself when the session ends.
+#[tauri::command]
+fn close_window(window: WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" {
+        return Ok(());
+    }
+    window.close().map_err(|e| e.to_string())
 }
 
 /// Returns a valid access token, refreshing it when needed. None = the session is over.
@@ -367,8 +417,19 @@ fn main() {
             api_logout,
             api_request,
             open_whatsapp,
-            save_download
+            save_download,
+            has_session,
+            open_window,
+            close_window
         ])
+        // Closing the first window closes the whole program, its other windows too.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { .. } = event {
+                if window.label() == "main" {
+                    window.app_handle().exit(0);
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running Alyassir");
 }

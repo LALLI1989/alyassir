@@ -106,6 +106,24 @@ describe("realtime change signals", () => {
     await t.call("POST", `/api/users/${id}/disable`, { token: manager.token });
     await expect(closed).resolves.toBeUndefined();
   });
+
+  it("cuts the first computer's live connection when the account signs in on another one (05/12/2026)", async () => {
+    await createEmployee(t, manager.token, "roamer");
+    const first = await t.login("roamer", "secret1");
+    const socket = await connect(first.accessToken);
+    const bystander = await connect(sara.token);
+    try {
+      const closed = new Promise<void>((resolve) => socket.on("disconnect", () => resolve()));
+      await t.login("roamer", "secret1");
+      await expect(closed).resolves.toBeUndefined();
+      await expect(connect(first.accessToken)).rejects.toThrow(/UNAUTHENTICATED/);
+      // Nobody else is cut.
+      expect(bystander.connected).toBe(true);
+    } finally {
+      socket.disconnect();
+      bystander.disconnect();
+    }
+  });
 });
 
 describe("edit requests", () => {

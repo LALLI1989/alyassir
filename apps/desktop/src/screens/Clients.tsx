@@ -19,6 +19,7 @@ import { Code } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { api, useSession } from "../lib/session";
 import type { Page } from "./Shell";
+import { openAttr } from "../lib/windows";
 
 interface ClientForm {
   kind: ClientKind;
@@ -205,7 +206,7 @@ export function Clients({ onOpen }: { onOpen: (page: Page) => void }) {
                 <Td>{c.activePolicies}</Td>
                 <Td className="text-end">
                   {c.archived && <Badge variant="outline" className="me-2">{t("common.archived")}</Badge>}
-                  <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "client", id: c.id })}>{t("common.open")}</Button>
+                  <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "client", id: c.id })} {...openAttr({ kind: "client", id: c.id })}>{t("common.open")}</Button>
                 </Td>
               </Tr>
             ))}

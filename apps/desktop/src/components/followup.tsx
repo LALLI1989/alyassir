@@ -30,6 +30,7 @@ import { api, useSession } from "../lib/session";
 import { Field } from "./common";
 import { CorrectionButton, CorrectionHost, type CorrectionTarget } from "./corrections";
 import { Code, Money, MoneyInput, formatDay } from "./insurance";
+import { openAttr } from "../lib/windows";
 
 // ---------------------------------------------------------------- WhatsApp (SPEC 18.4)
 
@@ -297,7 +298,7 @@ export function ClaimsTable({ rows, onEdit, onOpenPolicy }: { rows: ClaimDto[]; 
             </Td>
             <Td><Code>{c.claimNumber}</Code></Td>
             <Td dir="auto">{c.clientName}</Td>
-            <Td>{onOpenPolicy ? <Button variant="link" className="h-auto p-0" onClick={() => onOpenPolicy(c.policyId)}><Code>{c.policyNumber}</Code></Button> : <Code>{c.policyNumber}</Code>}</Td>
+            <Td>{onOpenPolicy ? <Button variant="link" className="h-auto p-0" onClick={() => onOpenPolicy(c.policyId)} {...openAttr({ kind: "policy", id: c.policyId })}><Code>{c.policyNumber}</Code></Button> : <Code>{c.policyNumber}</Code>}</Td>
             <Td><Money cents={c.requestedCents} /></Td>
             <Td><Money cents={c.compensatedCents} /></Td>
             <Td>

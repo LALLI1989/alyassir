@@ -1,6 +1,8 @@
 /**
  * Plain HTTP adapter, used only by the automated interface tests (Playwright) and the browser demo
  * (GitHub Codespaces, test data). No certificate pinning here: never used to reach a real agency server.
+ * The tokens are kept in the page's storage so that the windows opened from a page share its session,
+ * like the desktop app does (05/12/2026).
  */
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
 import {
@@ -13,7 +15,7 @@ import {
   type LoginResponse,
   type RefreshResponse,
 } from "@alyassir/shared";
-import { asClientError, base64Bytes, operationHeaders, userIsActive, type Adapter, type RequestOptions, type LinkState, type LoginResult } from "./types";
+import { asClientError, base64Bytes, operationHeaders, SIGNED_OUT, userIsActive, type Adapter, type RequestOptions, type LinkState, type LoginResult } from "./types";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:4199";
 const VERSION = "0.1.0";
@@ -23,11 +25,38 @@ const changeListeners = new Set<Listener<ChangeTopic>>();
 const linkListeners = new Set<Listener<LinkState>>();
 const endListeners = new Set<Listener<string>>();
 
-let tokens: { access: string; refresh: string } | null = null;
+type Tokens = { access: string; refresh: string };
+const SESSION_KEY = "alyassir.webSession";
+const ENDED_KEY = "alyassir.webSessionEnded";
 let socket: Socket | null = null;
+
+function loadTokens(): Tokens | null {
+  try {
+    const text = localStorage.getItem(SESSION_KEY);
+    return text ? (JSON.parse(text) as Tokens) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveTokens(next: Tokens | null, endedCode?: string): void {
+  try {
+    if (next) {
+      localStorage.removeItem(ENDED_KEY);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    } else {
+      // Told to the other windows first: they read why the session ended when it disappears.
+      localStorage.setItem(ENDED_KEY, endedCode ?? SIGNED_OUT);
+      localStorage.removeItem(SESSION_KEY);
+    }
+  } catch {
+    // Storage refused: nothing to share.
+  }
+}
 
 function headers(options?: RequestOptions, hasBody = true): Record<string, string> {
   const op = operationHeaders(options);
+  const access = loadTokens()?.access;
   return {
     ...(op.asOf ? { [HEADER_AS_OF]: op.asOf } : {}),
     ...(op.lateReason ? { [HEADER_LATE_REASON]: op.lateReason } : {}),
@@ -36,7 +65,7 @@ function headers(options?: RequestOptions, hasBody = true): Record<string, strin
     [HEADER_CLIENT_VERSION]: VERSION,
     [HEADER_DEVICE]: "BROWSER-TEST",
     [HEADER_USER_ACTIVE]: userIsActive() ? "1" : "0",
-    ...(tokens ? { authorization: `Bearer ${tokens.access}` } : {}),
+    ...(access ? { authorization: `Bearer ${access}` } : {}),
   };
 }
 
@@ -51,30 +80,57 @@ async function raw(method: string, path: string, body?: unknown, options?: Reque
   return { status: res.status, data: text ? (JSON.parse(text) as unknown) : null };
 }
 
-function endSession(code: string): void {
-  tokens = null;
+/** Ends the session in this window only. */
+function endHere(code: string): void {
   socket?.disconnect();
   socket = null;
   endListeners.forEach((l) => l(code));
 }
 
+function endSession(code: string): void {
+  saveTokens(null, code);
+  endHere(code);
+}
+
+// Another window of this page signed out, or learnt that the session ended.
+window.addEventListener("storage", (event) => {
+  if (event.key !== SESSION_KEY || event.newValue !== null || !socket) return;
+  let code = SIGNED_OUT;
+  try {
+    code = localStorage.getItem(ENDED_KEY) ?? SIGNED_OUT;
+  } catch {
+    code = SIGNED_OUT;
+  }
+  endHere(code);
+});
+
 function connectSocket(): void {
   socket?.disconnect();
-  const options: Partial<ManagerOptions & SocketOptions> = { path: "/socket.io", transports: ["websocket"], auth: (cb) => cb({ token: tokens?.access ?? "" }) };
+  const options: Partial<ManagerOptions & SocketOptions> = { path: "/socket.io", transports: ["websocket"], auth: (cb) => cb({ token: loadTokens()?.access ?? "" }) };
   // Empty address: the same address as the page (demo behind the interface's proxy).
   socket = BASE ? io(BASE, options) : io(options);
   socket.on("connect", () => linkListeners.forEach((l) => l("connected")));
-  socket.on("disconnect", () => linkListeners.forEach((l) => l("disconnected")));
+  socket.on("disconnect", (reason) => {
+    linkListeners.forEach((l) => l("disconnected"));
+    // Cut by the server (the account signed in on another computer...): one request says why.
+    if (reason === "io server disconnect") void webAdapter.request("GET", "/api/me").catch(() => undefined);
+  });
   socket.on("changed", (signal: { topic: ChangeTopic }) => changeListeners.forEach((l) => l(signal.topic)));
 }
 
-async function refresh(): Promise<boolean> {
-  if (!tokens) return false;
-  const r = await raw("POST", "/api/auth/refresh", { refreshToken: tokens.refresh });
-  if (r.status !== 200) return false;
-  const data = r.data as RefreshResponse;
-  tokens = { access: data.accessToken, refresh: data.refreshToken };
-  return true;
+/** One refresh at a time for all the windows; a window that finds new tokens uses them. */
+async function refresh(used: string | undefined): Promise<boolean> {
+  const run = async (): Promise<boolean> => {
+    const current = loadTokens();
+    if (!current) return false;
+    if (current.access !== used) return true;
+    const r = await raw("POST", "/api/auth/refresh", { refreshToken: current.refresh });
+    if (r.status !== 200) return false;
+    const data = r.data as RefreshResponse;
+    saveTokens({ access: data.accessToken, refresh: data.refreshToken });
+    return true;
+  };
+  return navigator.locks ? navigator.locks.request("alyassir-refresh", run) : run();
 }
 
 export const webAdapter: Adapter = {
@@ -88,7 +144,7 @@ export const webAdapter: Adapter = {
     const r = await raw("POST", "/api/auth/login", { username, password });
     if (r.status !== 200) throw asClientError(r.data);
     const { accessToken, refreshToken, ...rest } = r.data as LoginResponse;
-    tokens = { access: accessToken, refresh: refreshToken };
+    saveTokens({ access: accessToken, refresh: refreshToken });
     connectSocket();
     return rest;
   },
@@ -100,10 +156,30 @@ export const webAdapter: Adapter = {
   },
 
   async logout() {
-    if (tokens) await raw("POST", "/api/auth/logout").catch(() => undefined);
-    tokens = null;
+    if (loadTokens()) await raw("POST", "/api/auth/logout").catch(() => undefined);
+    saveTokens(null, SIGNED_OUT);
     socket?.disconnect();
     socket = null;
+  },
+
+  async openWindow(view: string): Promise<void> {
+    window.open(`${window.location.pathname}#view=${encodeURIComponent(view)}`, "_blank");
+  },
+
+  async closeWindow(): Promise<void> {
+    window.close();
+  },
+
+  async resume(): Promise<LoginResult | null> {
+    if (!loadTokens()) return null;
+    try {
+      const me = await this.request<LoginResult["me"]>("GET", "/api/me");
+      const health = await this.check();
+      connectSocket();
+      return { me, serverVersion: health.version, accessTokenExpiresIn: 0 };
+    } catch {
+      return null;
+    }
   },
 
   async openWhatsapp(url: string): Promise<void> {
@@ -124,8 +200,9 @@ export const webAdapter: Adapter = {
   },
 
   async request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    const used = loadTokens()?.access;
     let r = await raw(method, path, body, options);
-    if (r.status === 401 && (r.data as { code?: string } | null)?.code === "UNAUTHENTICATED" && (await refresh())) {
+    if (r.status === 401 && (r.data as { code?: string } | null)?.code === "UNAUTHENTICATED" && (await refresh(used))) {
       r = await raw(method, path, body, options);
     }
     if (r.status === 401) {

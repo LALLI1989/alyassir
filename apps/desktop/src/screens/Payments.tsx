@@ -34,6 +34,7 @@ import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { api, useSession } from "../lib/session";
 import { RecordPaymentFlow } from "./PolicyFinance";
 import type { Page } from "./Shell";
+import { openAttr } from "../lib/windows";
 
 const PAYMENT_VARIANT = { collected: "success", confirmed: "success", in_collection: "secondary", rejected: "destructive", cancelled: "outline" } as const;
 
@@ -116,7 +117,7 @@ export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
                   <Td>{formatDay(x.receivedOn)}</Td>
                   <Td dir="auto">{x.clientName}</Td>
                   <Td>
-                    <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: x.policyId })}><Code>{x.policyNumber}</Code></Button>
+                    <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: x.policyId })} {...openAttr({ kind: "policy", id: x.policyId })}><Code>{x.policyNumber}</Code></Button>
                   </Td>
                   <Td>
                     <div className="grid">
@@ -263,16 +264,16 @@ export function Debts({ onOpen, clientId }: { onOpen: (page: Page) => void; clie
             <Td>{formatDay(d.debtDate)}</Td>
             {!clientId && (
               <Td>
-                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: d.clientId })}><span dir="auto">{d.clientName}</span></Button>
+                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: d.clientId })} {...openAttr({ kind: "client", id: d.clientId })}><span dir="auto">{d.clientName}</span></Button>
               </Td>
             )}
-            <Td>{d.policyId && <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: d.policyId as string })}><Code>{d.policyNumber}</Code></Button>}</Td>
+            <Td>{d.policyId && <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: d.policyId as string })} {...openAttr({ kind: "policy", id: d.policyId as string })}><Code>{d.policyNumber}</Code></Button>}</Td>
             <Td>{t(`finance.debtSources.${d.source}`)}</Td>
             <Td><Money cents={d.amountCents} /></Td>
             <Td><Money cents={d.remainingCents} /></Td>
             <Td>
               {d.responsibleClientId && (
-                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: d.responsibleClientId as string })}><span dir="auto">{d.responsibleClientName}</span></Button>
+                <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: d.responsibleClientId as string })} {...openAttr({ kind: "client", id: d.responsibleClientId as string })}><span dir="auto">{d.responsibleClientName}</span></Button>
               )}
             </Td>
             <Td><Badge variant={d.status === "open" ? "warning" : d.status === "paid" ? "success" : "outline"}>{t(`finance.debtStatus.${d.status}`)}</Badge></Td>

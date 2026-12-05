@@ -1,7 +1,7 @@
 {
   "app": {
-    "name": "Alyassir — Gestion d'agences d'assurance",
-    "short": "Alyassir",
+    "name": "Wakalati — Gestion d'agences d'assurance",
+    "short": "Wakalati",
     "switchLanguage": "العربية",
     "loading": "Chargement…"
   },
@@ -93,7 +93,8 @@
     "idleEnded": "Session terminée après une période d'inactivité. Reconnectez-vous.",
     "sessionEnded": "Session terminée. Reconnectez-vous.",
     "serverSettings": "Paramètres de connexion au serveur",
-    "networkHint": "Si l'adresse du serveur a changé, cliquez sur « Paramètres de connexion au serveur » et saisissez la nouvelle adresse affichée sur le serveur."
+    "networkHint": "Si l'adresse du serveur a changé, cliquez sur « Paramètres de connexion au serveur » et saisissez la nouvelle adresse affichée sur le serveur.",
+    "signedInElsewhere": "Ce compte s'est connecté sur un autre ordinateur."
   },
   "language": {
     "title": "Choisissez votre langue",
@@ -123,7 +124,8 @@
     "reminders": "Rappels",
     "backups": "Sauvegardes",
     "historical": "Saisie de l'historique",
-    "quickEntry": "Saisie rapide"
+    "quickEntry": "Saisie rapide",
+    "openInNewWindow": "Ouvrir dans une autre fenêtre"
   },
   "modules": {
     "clients": "Clients",
@@ -499,7 +501,7 @@
     "invalid_address": "Adresse invalide. Saisissez-la comme : 192.168.1.50:4100",
     "unreachable": "Serveur injoignable. Vérifiez que l'ordinateur serveur est allumé et sur le même réseau.",
     "fingerprint_mismatch": "Attention : l'appareil qui répond n'est pas le serveur confirmé auparavant. Ne continuez pas et contactez le gérant.",
-    "not_alyassir": "Cette adresse n'est pas celle d'un serveur Alyassir.",
+    "not_alyassir": "Cette adresse n'est pas celle d'un serveur Wakalati.",
     "protocol": "Erreur de connexion inattendue.",
     "code": "Code d'erreur : {{code}}",
     "api": {
@@ -623,7 +625,8 @@
       "VEHICLE_SHARED": "Un véhicule de cette police figure sur une autre police de l'ancien client : il ne peut pas être déplacé.",
       "VEHICLE_HAS_POLICIES": "Ce véhicule figure sur une police de son propriétaire actuel. Corrigez le client de la police : le véhicule suivra.",
       "PAYMENT_NOT_CORRECTABLE": "Ce paiement ne peut pas être corrigé : rejeté ou annulé, frais d'une opération, ou ce qu'il a réglé est devenu une dette ou est tombé.",
-      "INSTALMENT_TOTAL_MISMATCH": "Le total des échéances doit rester le même."
+      "INSTALMENT_TOTAL_MISMATCH": "Le total des échéances doit rester le même.",
+      "SIGNED_IN_ELSEWHERE": "Ce compte s'est connecté sur un autre ordinateur."
     },
     "fields": {
       "required": "Ce champ est obligatoire.",

@@ -15,6 +15,7 @@ import type { Page } from "./Shell";
 import { ClaimsList, ContactLog } from "../components/followup";
 import { Debts } from "./Payments";
 import { PlateHistory, VehicleDialog } from "./Vehicles";
+import { openAttr } from "../lib/windows";
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -47,7 +48,7 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
         intro={t(`clients.kinds.${client.kind}`)}
         actions={
           <>
-            {can("policies.create") && !client.archived && <Button onClick={() => onOpen({ kind: "policyNew", clientId: client.id })}>{t("clients.newPolicy")}</Button>}
+            {can("policies.create") && !client.archived && <Button onClick={() => onOpen({ kind: "policyNew", clientId: client.id })} {...openAttr({ kind: "policyNew", clientId: client.id })}>{t("clients.newPolicy")}</Button>}
             <Button variant="outline" onClick={() => setDialog({ kind: "edit" })}>{t("common.edit")}</Button>
             <Button variant="ghost" onClick={() => archive.mutate(client)} disabled={archive.isPending}>{client.archived ? t("common.restore") : t("common.archive")}</Button>
           </>
@@ -106,7 +107,7 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                       <Td>{t(`vehicles.fuels.${v.fuel}`)}</Td>
                       <Td>
                         {v.activePolicyId ? (
-                          <Button size="sm" variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: v.activePolicyId as string })}>
+                          <Button size="sm" variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: v.activePolicyId as string })} {...openAttr({ kind: "policy", id: v.activePolicyId as string })}>
                             {t("vehicles.insuredBy", { number: v.activePolicyNumber })}
                           </Button>
                         ) : (
@@ -164,7 +165,7 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                       <Td><Money cents={p.totalAmountCents} /></Td>
                       <Td><ValidityBadge validity={p.validity} /></Td>
                       <Td className="text-end">
-                        <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "policy", id: p.id })}>{t("common.open")}</Button>
+                        <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "policy", id: p.id })} {...openAttr({ kind: "policy", id: p.id })}>{t("common.open")}</Button>
                       </Td>
                     </Tr>
                   ))}
@@ -224,8 +225,8 @@ export function ClientFile({ id, onOpen }: { id: string; onOpen: (page: Page) =>
               <TBody>
                 {file.data.guaranteed.map((g) => (
                   <Tr key={g.policyId}>
-                    <Td><Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: g.policyId })}><Code>{g.policyNumber}</Code></Button></Td>
-                    <Td><Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: g.clientId })}><span dir="auto">{g.clientName}</span></Button></Td>
+                    <Td><Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: g.policyId })} {...openAttr({ kind: "policy", id: g.policyId })}><Code>{g.policyNumber}</Code></Button></Td>
+                    <Td><Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: g.clientId })} {...openAttr({ kind: "client", id: g.clientId })}><span dir="auto">{g.clientName}</span></Button></Td>
                     <Td><Money cents={g.remainingCents} /></Td>
                   </Tr>
                 ))}

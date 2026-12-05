@@ -32,6 +32,7 @@ import { useHistorical } from "../components/historical";
 import { ClientDialog, clientDisplayName } from "./Clients";
 import type { Page } from "./Shell";
 import { VehicleDialog } from "./Vehicles";
+import { openAttr } from "../lib/windows";
 
 export function Policies({ onOpen }: { onOpen: (page: Page) => void }) {
   const { t } = useTranslation();
@@ -56,7 +57,7 @@ export function Policies({ onOpen }: { onOpen: (page: Page) => void }) {
       <PageHeader
         title={t("policies.title")}
         intro={t("policies.intro")}
-        actions={can("policies.create") && <Button onClick={() => onOpen({ kind: "policyNew" })}>{t("policies.new")}</Button>}
+        actions={can("policies.create") && <Button onClick={() => onOpen({ kind: "policyNew" })} {...openAttr({ kind: "policyNew" })}>{t("policies.new")}</Button>}
       />
       <div className="mb-3 flex flex-wrap items-end gap-4">
         <Input
@@ -133,7 +134,7 @@ function PolicyTable({ rows, onOpen }: { rows: PolicySummaryDto[]; onOpen: (page
               <Td><ValidityBadge validity={p.validity} /></Td>
               <Td><CollectionBadge status={p.collectionStatus} /></Td>
               <Td className="text-end">
-                <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "policy", id: p.id })}>{t("common.open")}</Button>
+                <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "policy", id: p.id })} {...openAttr({ kind: "policy", id: p.id })}>{t("common.open")}</Button>
               </Td>
             </Tr>
           ))}
@@ -243,7 +244,7 @@ function QuickEntry({ onOpen }: { onOpen: (page: Page) => void }) {
       {last && (
         <Alert variant="success" data-testid="quick-saved">
           {t("historical.quickSaved", { number: last.policyNumber })}{" "}
-          <button type="button" className="underline" onClick={() => onOpen({ kind: "policy", id: last.id })}>{t("common.open")}</button>
+          <button type="button" className="underline" onClick={() => onOpen({ kind: "policy", id: last.id })} {...openAttr({ kind: "policy", id: last.id })}>{t("common.open")}</button>
         </Alert>
       )}
       <PolicyForm key={round} quick onOpen={onOpen} onSaved={(p) => { setLast(p); setRound((r) => r + 1); }} />

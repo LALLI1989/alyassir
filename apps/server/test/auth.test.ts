@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SystemService } from "../src/system/system.service";
 import { CLIENT_HEADERS, MANAGER, createEmployee, ownerQuery, startApp, type TestApp } from "./harness";
 
@@ -7,6 +7,9 @@ let managerToken: string;
 
 beforeAll(async () => {
   t = await startApp();
+});
+// One account, one computer (05/12/2026): every sign-in of the manager below ends the previous one.
+beforeEach(async () => {
   managerToken = (await t.login(MANAGER.username, MANAGER.password)).accessToken;
 });
 afterAll(async () => t.close());
@@ -132,11 +135,40 @@ describe("tokens and sessions", () => {
   });
 });
 
+describe("one account, one computer (owner decision 05/12/2026)", () => {
+  it("signing in on a second computer ends the first one's session, which gets its own message", async () => {
+    await createEmployee(t, managerToken, "twice", "secret1");
+    const first = await t.login("twice", "secret1");
+    const second = await t.call("POST", "/api/auth/login", { body: { username: "twice", password: "secret1" }, headers: { "x-alyassir-device": "PC-SECOND" } });
+    expect(second.status).toBe(200);
+    expect(await t.call("GET", "/api/me", { token: first.accessToken })).toMatchObject({ status: 401, body: { code: "SIGNED_IN_ELSEWHERE" } });
+    expect(await t.call("POST", "/api/auth/refresh", { body: { refreshToken: first.refreshToken } })).toMatchObject({ status: 401, body: { code: "SIGNED_IN_ELSEWHERE" } });
+    expect((await t.call("GET", "/api/me", { token: second.body.accessToken })).status).toBe(200);
+    // Written in the audit log: which computer signed in, and which one was signed out.
+    const row = await ownerQuery(t.db, "SELECT device, after FROM audit_log WHERE action = 'auth.login' AND user_id = $1 ORDER BY id DESC LIMIT 1", [second.body.me.id]);
+    expect(row.rows[0]).toMatchObject({ device: "PC-SECOND", after: { device: "PC-SECOND", endedSessions: ["PC-TEST"] } });
+    const ended = await ownerQuery(t.db, "SELECT count(*)::int AS n FROM sessions WHERE user_id = $1 AND revoked_at IS NULL", [second.body.me.id]);
+    expect(ended.rows[0]?.n).toBe(1);
+  });
+
+  it("holds for the manager too", async () => {
+    const other = await t.login(MANAGER.username, MANAGER.password);
+    expect(await t.call("GET", "/api/users", { token: managerToken })).toMatchObject({ status: 401, body: { code: "SIGNED_IN_ELSEWHERE" } });
+    expect((await t.call("GET", "/api/users", { token: other.accessToken })).status).toBe(200);
+  });
+
+  it("a session ended for another reason keeps the plain code", async () => {
+    const s = await t.login(MANAGER.username, MANAGER.password);
+    await t.call("POST", "/api/auth/logout", { token: s.accessToken });
+    expect((await t.call("GET", "/api/me", { token: s.accessToken })).body.code).toBe("UNAUTHENTICATED");
+    expect((await t.call("POST", "/api/auth/refresh", { body: { refreshToken: s.refreshToken } })).body.code).toBe("UNAUTHENTICATED");
+  });
+});
+
 describe("own password and language", () => {
-  it("changes the password (current one required) and signs out other devices", async () => {
+  it("changes the password (current one required); the old password stops working", async () => {
     await createEmployee(t, managerToken, "pwuser", "first-pass");
     const a = await t.login("pwuser", "first-pass");
-    const b = await t.login("pwuser", "first-pass");
     const bad = await t.call("POST", "/api/me/password", { token: a.accessToken, body: { currentPassword: "nope", newPassword: "second-pass" } });
     expect(bad.body.code).toBe("WRONG_PASSWORD");
     const short = await t.call("POST", "/api/me/password", { token: a.accessToken, body: { currentPassword: "first-pass", newPassword: "12345" } });
@@ -144,7 +176,8 @@ describe("own password and language", () => {
     const ok = await t.call("POST", "/api/me/password", { token: a.accessToken, body: { currentPassword: "first-pass", newPassword: "second-pass" } });
     expect(ok.status).toBe(204);
     expect((await t.call("GET", "/api/me", { token: a.accessToken })).status).toBe(200);
-    expect((await t.call("GET", "/api/me", { token: b.accessToken })).status).toBe(401);
+    const old = await t.call("POST", "/api/auth/login", { body: { username: "pwuser", password: "first-pass" } });
+    expect(old.body.code).toBe("INVALID_CREDENTIALS");
     await t.login("pwuser", "second-pass");
   });
 

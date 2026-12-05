@@ -28,6 +28,7 @@ import {
 } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader, Pager } from "../components/common";
+import { CorrectionButton, CorrectionHost, type CorrectionTarget } from "../components/corrections";
 import { Money, MoneyInput, useOperationKey } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
@@ -55,6 +56,7 @@ export function Expenses() {
   const [status, setStatus] = useState<StatusFilter>(can("sup.approve_expenses") ? "pending" : "all");
   const [page, setPage] = useState(1);
   const [acting, setActing] = useState<Acting | null>(null);
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   const list = useQuery({
     queryKey: ["expenses", status, page],
     queryFn: () => api<PageOf<ExpenseDto>>("GET", `/api/expenses?status=${status}&page=${page}&pageSize=25`),
@@ -118,7 +120,14 @@ export function Expenses() {
                       {e.status === "pending" && can("sup.approve_expenses") && <Button size="sm" onClick={() => setActing({ expense: e, action: "approve" })}>{t("cash.approve")}</Button>}
                       {e.status === "pending" && can("sup.approve_expenses") && <Button size="sm" variant="destructive" onClick={() => setActing({ expense: e, action: "reject" })}>{t("cash.reject")}</Button>}
                       {e.status === "pending" && isManager && <Button size="sm" variant="outline" onClick={() => setActing({ expense: e, action: "edit" })}>{t("common.edit")}</Button>}
-                      {(e.status === "pending" || e.status === "approved") && isManager && <Button size="sm" variant="outline" onClick={() => setActing({ expense: e, action: "cancel" })}>{t("cash.cancelExpense")}</Button>}
+                      {e.status === "pending" && isManager && <Button size="sm" variant="outline" onClick={() => setActing({ expense: e, action: "cancel" })}>{t("cash.cancelExpense")}</Button>}
+                      {/* An approved expense: corrected or removed on its own date (05/12/2026). */}
+                      {e.status === "approved" && isManager && (
+                        <>
+                          <CorrectionButton testId="correct-expense-button" onClick={() => setCorrecting({ kind: "expense", expense: e })} />
+                          <CorrectionButton remove testId="delete-expense-button" onClick={() => setCorrecting({ kind: "deleteExpense", expense: e })} />
+                        </>
+                      )}
                     </div>
                   </Td>
                 </Tr>
@@ -132,6 +141,7 @@ export function Expenses() {
       <Dialog open={acting !== null} onOpenChange={(o) => !o && setActing(null)}>
         <DialogContent closeLabel={t("common.close")}>{acting && <ExpenseDialog acting={acting} onClose={() => setActing(null)} />}</DialogContent>
       </Dialog>
+      <CorrectionHost target={correcting} onClose={() => setCorrecting(null)} />
     </div>
   );
 }

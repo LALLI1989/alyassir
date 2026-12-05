@@ -39,6 +39,7 @@ import {
 import { asClientError, type ClientError, type RequestOptions } from "../adapters";
 import { useHistorical } from "../components/historical";
 import { Field, PageHeader } from "../components/common";
+import { CorrectionButton, CorrectionHost, type CorrectionTarget } from "../components/corrections";
 import { FinanceSetupFields, RefundAccountField, emptyFinance, toFinance, type FinanceDraft } from "../components/finance";
 import { Code, Money, MoneyInput, ValidityBadge, formatDay, useCatalog, useLocalName, useOperationKey } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
@@ -836,6 +837,7 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
   const historical = useHistorical().data;
   const lateRenewAllowed = isManager && historical?.mode === "locked";
   const [open, setOpen] = useState<OperationKind | null>(null);
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   const query = useQuery({ queryKey: ["policy", id], queryFn: () => api<PolicyDto>("GET", `/api/policies/${id}`) });
   const finance = useFinance(id).data;
   // Which payment to the insurer covers each period (03/12/2026): only who sees the safe and the bank.
@@ -978,6 +980,7 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                 <Th>{t("policies.validity")}</Th>
                 <Th>{t("policies.by")}</Th>
                 {vault && <Th>{t("policies.remittance")}</Th>}
+                {isManager && <Th />}
               </Tr>
             </THead>
             <TBody>
@@ -1004,6 +1007,12 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
                         ) : null}
                       </Td>
                     )}
+                    {/* The manager's corrections (05/12/2026): any period, whatever its state. */}
+                    {isManager && (
+                      <Td className="text-end">
+                        <CorrectionButton testId={`correct-period-${x.seq}`} onClick={() => setCorrecting({ kind: "policy", policy: p, period: x })} />
+                      </Td>
+                    )}
                   </Tr>
                 );
               })}
@@ -1011,6 +1020,7 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
           </Table>
         </CardContent>
       </Card>
+      <CorrectionHost target={correcting} onClose={() => setCorrecting(null)} />
 
       <Card>
         <CardHeader>

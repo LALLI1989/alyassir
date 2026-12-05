@@ -30,6 +30,12 @@ export function formatTime(iso: string | Date | null | undefined): string {
 }
 
 const yearMonth = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE, year: "numeric", month: "2-digit" });
+const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** "YYYY-MM-DD" of an instant in Casablanca: the business day it belongs to. */
+export function dayOf(iso: string): string {
+  return isoDay.format(new Date(iso));
+}
 
 /** "YYYY-MM" of the month before the one of `at` in Casablanca: the month usually settled with an insurer. */
 export function previousMonth(at: Date = new Date()): string {

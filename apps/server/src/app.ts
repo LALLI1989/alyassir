@@ -43,6 +43,7 @@ import { CONTROLLERS } from "./controllers";
 import { DatabaseService } from "./database.service";
 import { EditRequestsService } from "./edit-requests/edit-requests.service";
 import { MessagesService } from "./messages/messages.service";
+import { CorrectionsService } from "./corrections/corrections.service";
 import { RealtimeService } from "./realtime/realtime.service";
 import { SettingsService } from "./settings/settings.service";
 import { SystemService } from "./system/system.service";
@@ -98,6 +99,7 @@ export class AppModule {
         UsbService,
         BackupJobs,
         HistoricalService,
+        CorrectionsService,
       ],
     };
   }

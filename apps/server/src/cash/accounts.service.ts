@@ -21,7 +21,7 @@ type Reversible = "transfer" | "insurer_payment" | "withdrawal";
  * A policy period is covered by a payment to its insurer while that payment is not a reversal and has
  * not been reversed (owner decision 03/12/2026). Expects the period as `pp`.
  */
-const COVERED = sql`EXISTS (
+export const COVERED = sql`EXISTS (
   SELECT 1 FROM insurer_payment_periods rl JOIN insurer_payments rip ON rip.id = rl.insurer_payment_id
   WHERE rl.period_id = pp.id AND rip.reverses_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM insurer_payments rx WHERE rx.reverses_id = rip.id))`;
@@ -79,7 +79,7 @@ export class AccountsService {
       ${q.to ? sql`AND t.business_date <= ${q.to}::date` : sql``}
       ${this.movementSearch(q.q.trim(), vault)}`;
     const res = await db.execute<Record<string, unknown>>(sql`
-      SELECT t.id, t.group_id, t.account_code, t.amount_cents, t.kind, to_char(t.business_date, 'YYYY-MM-DD') AS business_date, t.created_at, t.note,
+      SELECT t.id, t.group_id, t.account_code, t.amount_cents, t.kind, to_char(t.business_date, 'YYYY-MM-DD') AS business_date, t.created_at, t.note, t.correction_id,
         u.display_name AS user_name,
         pol.policy_number, CASE WHEN cl.kind = 'company' AND cl.company_name IS NOT NULL THEN cl.company_name ELSE cl.full_name END AS client_name,
         rpol.policy_number AS refund_policy,
@@ -133,6 +133,7 @@ export class AccountsService {
           createdAt: new Date(r.created_at as string).toISOString(),
           userName: s(r.user_name),
           note: null,
+          correction: r.correction_id !== null && r.correction_id !== undefined,
           ref: { type: "other" },
         };
         return hidden;
@@ -147,6 +148,7 @@ export class AccountsService {
         createdAt: new Date(r.created_at as string).toISOString(),
         userName: s(r.user_name),
         note: s(r.note),
+        correction: r.correction_id !== null && r.correction_id !== undefined,
         ref,
       };
       return dto;
@@ -194,23 +196,34 @@ export class AccountsService {
     try {
       await this.database.db.transaction(async (tx) => {
         if (await this.once(tx, "transfers", input.idempotencyKey, hash)) return;
-        await lockAccounts(tx, [input.from, input.to], { holder: user.id });
-        const today = opDay();
-        const [row] = await tx
-          .insert(schema.transfers)
-          .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, fromAccount: input.from, toAccount: input.to, amountCents: input.amountCents, businessDate: today, reference: input.reference, createdBy: user.id })
-          .returning();
-        if (!row) throw new ApiException("INTERNAL");
-        const groupId = randomUUID();
-        await post(tx, { groupId, account: input.from, amountCents: -input.amountCents, kind: "transfer_out", businessDate: today, userId: user.id, transferId: row.id, note: input.reference || null });
-        await post(tx, { groupId, account: input.to, amountCents: input.amountCents, kind: "transfer_in", businessDate: today, userId: user.id, transferId: row.id, note: input.reference || null });
-        await this.audit.record(tx, ctx, { action: "account.transfer", entityType: "transfer", entityId: row.id, after: { from: input.from, to: input.to, amountCents: input.amountCents, reference: input.reference } });
+        await this.insertTransfer(tx, ctx, user, { ...input, requestHash: hash });
       });
     } catch (error) {
       rethrowConstraint(error);
     }
     this.changed();
     return this.balances(user);
+  }
+
+  /** The transfer itself, in the caller's transaction, on the operation date (also used by the manager's corrections). */
+  async insertTransfer(
+    tx: Tx,
+    ctx: RequestContext,
+    user: AuthUser,
+    input: { idempotencyKey: string; requestHash: string; from: AccountCode; to: AccountCode; amountCents: number; reference: string },
+  ): Promise<string> {
+    await lockAccounts(tx, [input.from, input.to], { holder: user.id });
+    const today = opDay();
+    const [row] = await tx
+      .insert(schema.transfers)
+      .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: input.requestHash, fromAccount: input.from, toAccount: input.to, amountCents: input.amountCents, businessDate: today, reference: input.reference, createdBy: user.id })
+      .returning();
+    if (!row) throw new ApiException("INTERNAL");
+    const groupId = randomUUID();
+    await post(tx, { groupId, account: input.from, amountCents: -input.amountCents, kind: "transfer_out", businessDate: today, userId: user.id, transferId: row.id, note: input.reference || null });
+    await post(tx, { groupId, account: input.to, amountCents: input.amountCents, kind: "transfer_in", businessDate: today, userId: user.id, transferId: row.id, note: input.reference || null });
+    await this.audit.record(tx, ctx, { action: "account.transfer", entityType: "transfer", entityId: row.id, after: { from: input.from, to: input.to, amountCents: input.amountCents, reference: input.reference } });
+    return row.id;
   }
 
   /**
@@ -221,6 +234,17 @@ export class AccountsService {
    */
   async remittanceCandidates(user: AuthUser, q: { insurerId: string; month: string; earlier: boolean }): Promise<RemittanceCandidateDto[]> {
     this.requireVault(user);
+    return this.periodRows(sql`p.insurer_id = ${q.insurerId}::uuid AND pp.start_date < ${monthEnd(q.month)}
+        ${q.earlier ? sql`` : sql`AND pp.start_date >= ${`${q.month}-01`}::date`}
+        AND NOT ${COVERED}`);
+  }
+
+  /** The periods a payment to an insurer covers, to correct it (manager's corrections, 05/12/2026). */
+  async coveredBy(insurerPaymentId: string): Promise<RemittanceCandidateDto[]> {
+    return this.periodRows(sql`pp.id IN (SELECT period_id FROM insurer_payment_periods WHERE insurer_payment_id = ${insurerPaymentId}::uuid)`);
+  }
+
+  private async periodRows(where: SQL): Promise<RemittanceCandidateDto[]> {
     const res = await this.database.db.execute<Record<string, unknown>>(sql`
       SELECT pp.id, pp.policy_id, p.policy_number, pp.seq, to_char(pp.start_date, 'YYYY-MM-DD') AS start_date, to_char(pp.end_date, 'YYYY-MM-DD') AS end_date,
         pp.total_amount_cents, pp.validity_status,
@@ -228,9 +252,7 @@ export class AccountsService {
       FROM policy_periods pp
       JOIN policies p ON p.id = pp.policy_id
       JOIN clients c ON c.id = p.client_id
-      WHERE p.insurer_id = ${q.insurerId}::uuid AND pp.start_date < ${monthEnd(q.month)}
-        ${q.earlier ? sql`` : sql`AND pp.start_date >= ${`${q.month}-01`}::date`}
-        AND NOT ${COVERED}
+      WHERE ${where}
       ORDER BY pp.start_date, p.policy_number, pp.seq
       LIMIT 5000`);
     return res.rows.map((r) => ({
@@ -288,39 +310,7 @@ export class AccountsService {
     try {
       await this.database.db.transaction(async (tx) => {
         if (await this.once(tx, "insurer_payments", input.idempotencyKey, hash)) return;
-        const [insurer] = await tx.select().from(schema.insurers).where(eq(schema.insurers.id, input.insurerId));
-        if (!insurer) throw new ApiException("NOT_FOUND");
-        // Two payments to the same insurer at once must not cover the same period.
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`insurer-pay:${input.insurerId}`}, 7))`);
-        let premiumsCents = 0;
-        if (input.periodIds.length) {
-          const found = await tx.execute<{ id: string; insurer_id: string; in_month: boolean; covered: boolean; total_amount_cents: string }>(sql`
-            SELECT pp.id, p.insurer_id, pp.start_date < ${monthEnd(input.coversMonth)} AS in_month, ${COVERED} AS covered, pp.total_amount_cents
-            FROM policy_periods pp JOIN policies p ON p.id = pp.policy_id
-            WHERE pp.id IN (${sql.join(input.periodIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
-          if (found.rows.length !== input.periodIds.length) throw new ApiException("NOT_FOUND");
-          for (const r of found.rows) {
-            if (r.insurer_id !== input.insurerId.toLowerCase()) throw new ApiException("VALIDATION", { fields: { periodIds: "period_other_insurer" } });
-            if (!r.in_month) throw new ApiException("VALIDATION", { fields: { periodIds: "period_after_month" } });
-            if (r.covered) throw new ApiException("VALIDATION", { fields: { periodIds: "period_already_covered" } });
-            premiumsCents += Number(r.total_amount_cents);
-          }
-        }
-        await lockAccounts(tx, [input.account], { holder: user.id });
-        const today = opDay();
-        const [row] = await tx
-          .insert(schema.insurerPayments)
-          .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, insurerId: input.insurerId, accountCode: input.account, amountCents: input.amountCents, businessDate: today, reference: input.reference, note: input.note, coversMonth: `${input.coversMonth}-01`, createdBy: user.id })
-          .returning();
-        if (!row) throw new ApiException("INTERNAL");
-        if (input.periodIds.length) await tx.insert(schema.insurerPaymentPeriods).values(input.periodIds.map((periodId) => ({ insurerPaymentId: row.id, periodId })));
-        await post(tx, { groupId: randomUUID(), account: input.account, amountCents: -input.amountCents, kind: "insurer_payment", businessDate: today, userId: user.id, insurerPaymentId: row.id, note: input.note || null });
-        await this.audit.record(tx, ctx, {
-          action: "account.insurer_payment",
-          entityType: "insurer_payment",
-          entityId: row.id,
-          after: { insurer: insurer.name, account: input.account, amountCents: input.amountCents, reference: input.reference, coversMonth: input.coversMonth, periods: input.periodIds.length, premiumsCents },
-        });
+        await this.insertInsurerPayment(tx, ctx, user, { ...input, requestHash: hash });
       });
     } catch (error) {
       rethrowConstraint(error);
@@ -329,29 +319,83 @@ export class AccountsService {
     return this.balances(user);
   }
 
+  /** The payment to an insurer itself, in the caller's transaction (also used by the manager's corrections). */
+  async insertInsurerPayment(
+    tx: Tx,
+    ctx: RequestContext,
+    user: AuthUser,
+    input: { idempotencyKey: string; requestHash: string; insurerId: string; account: AccountCode; amountCents: number; reference: string; note: string; coversMonth: string; periodIds: string[] },
+  ): Promise<string> {
+    const [insurer] = await tx.select().from(schema.insurers).where(eq(schema.insurers.id, input.insurerId));
+    if (!insurer) throw new ApiException("NOT_FOUND");
+    // Two payments to the same insurer at once must not cover the same period.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`insurer-pay:${input.insurerId}`}, 7))`);
+    let premiumsCents = 0;
+    if (input.periodIds.length) {
+      const found = await tx.execute<{ id: string; insurer_id: string; in_month: boolean; covered: boolean; total_amount_cents: string }>(sql`
+        SELECT pp.id, p.insurer_id, pp.start_date < ${monthEnd(input.coversMonth)} AS in_month, ${COVERED} AS covered, pp.total_amount_cents
+        FROM policy_periods pp JOIN policies p ON p.id = pp.policy_id
+        WHERE pp.id IN (${sql.join(input.periodIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
+      if (found.rows.length !== input.periodIds.length) throw new ApiException("NOT_FOUND");
+      for (const r of found.rows) {
+        if (r.insurer_id !== input.insurerId.toLowerCase()) throw new ApiException("VALIDATION", { fields: { periodIds: "period_other_insurer" } });
+        if (!r.in_month) throw new ApiException("VALIDATION", { fields: { periodIds: "period_after_month" } });
+        if (r.covered) throw new ApiException("VALIDATION", { fields: { periodIds: "period_already_covered" } });
+        premiumsCents += Number(r.total_amount_cents);
+      }
+    }
+    await lockAccounts(tx, [input.account], { holder: user.id });
+    const today = opDay();
+    const [row] = await tx
+      .insert(schema.insurerPayments)
+      .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: input.requestHash, insurerId: input.insurerId, accountCode: input.account, amountCents: input.amountCents, businessDate: today, reference: input.reference, note: input.note, coversMonth: `${input.coversMonth}-01`, createdBy: user.id })
+      .returning();
+    if (!row) throw new ApiException("INTERNAL");
+    if (input.periodIds.length) await tx.insert(schema.insurerPaymentPeriods).values(input.periodIds.map((periodId) => ({ insurerPaymentId: row.id, periodId })));
+    await post(tx, { groupId: randomUUID(), account: input.account, amountCents: -input.amountCents, kind: "insurer_payment", businessDate: today, userId: user.id, insurerPaymentId: row.id, note: input.note || null });
+    await this.audit.record(tx, ctx, {
+      action: "account.insurer_payment",
+      entityType: "insurer_payment",
+      entityId: row.id,
+      after: { insurer: insurer.name, account: input.account, amountCents: input.amountCents, reference: input.reference, coversMonth: input.coversMonth, periods: input.periodIds.length, premiumsCents },
+    });
+    return row.id;
+  }
+
   /** Withdrawal from the bank, with a reason from the list and an explanation (SPEC 17.4). */
   async withdraw(ctx: RequestContext, user: AuthUser, input: { idempotencyKey: string; reasonId: string; amountCents: number; explanation: string; reference: string }): Promise<AccountDto[]> {
     const hash = requestHash("account.withdrawal", "", input);
     try {
       await this.database.db.transaction(async (tx) => {
         if (await this.once(tx, "bank_withdrawals", input.idempotencyKey, hash)) return;
-        const [reason] = await tx.select().from(schema.withdrawalReasons).where(eq(schema.withdrawalReasons.id, input.reasonId));
-        if (!reason || reason.archivedAt) throw new ApiException("NOT_FOUND");
-        await lockAccounts(tx, ["bank"]);
-        const today = opDay();
-        const [row] = await tx
-          .insert(schema.bankWithdrawals)
-          .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, reasonId: input.reasonId, amountCents: input.amountCents, businessDate: today, explanation: input.explanation, reference: input.reference, createdBy: user.id })
-          .returning();
-        if (!row) throw new ApiException("INTERNAL");
-        await post(tx, { groupId: randomUUID(), account: "bank", amountCents: -input.amountCents, kind: "bank_withdrawal", businessDate: today, userId: user.id, withdrawalId: row.id, note: input.explanation });
-        await this.audit.record(tx, ctx, { action: "account.withdrawal", entityType: "bank_withdrawal", entityId: row.id, after: { reason: reason.code ?? reason.name, amountCents: input.amountCents, explanation: input.explanation } });
+        await this.insertWithdrawal(tx, ctx, user, { ...input, requestHash: hash });
       });
     } catch (error) {
       rethrowConstraint(error);
     }
     this.changed();
     return this.balances(user);
+  }
+
+  /** The withdrawal itself, in the caller's transaction (also used by the manager's corrections). */
+  async insertWithdrawal(
+    tx: Tx,
+    ctx: RequestContext,
+    user: AuthUser,
+    input: { idempotencyKey: string; requestHash: string; reasonId: string; amountCents: number; explanation: string; reference: string },
+  ): Promise<string> {
+    const [reason] = await tx.select().from(schema.withdrawalReasons).where(eq(schema.withdrawalReasons.id, input.reasonId));
+    if (!reason || reason.archivedAt) throw new ApiException("NOT_FOUND");
+    await lockAccounts(tx, ["bank"]);
+    const today = opDay();
+    const [row] = await tx
+      .insert(schema.bankWithdrawals)
+      .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: input.requestHash, reasonId: input.reasonId, amountCents: input.amountCents, businessDate: today, explanation: input.explanation, reference: input.reference, createdBy: user.id })
+      .returning();
+    if (!row) throw new ApiException("INTERNAL");
+    await post(tx, { groupId: randomUUID(), account: "bank", amountCents: -input.amountCents, kind: "bank_withdrawal", businessDate: today, userId: user.id, withdrawalId: row.id, note: input.explanation });
+    await this.audit.record(tx, ctx, { action: "account.withdrawal", entityType: "bank_withdrawal", entityId: row.id, after: { reason: reason.code ?? reason.name, amountCents: input.amountCents, explanation: input.explanation } });
+    return row.id;
   }
 
   /** A documented reverse movement: the original stays visible, and can be reversed only once. */
@@ -362,61 +406,67 @@ export class AccountsService {
     try {
       await this.database.db.transaction(async (tx) => {
         if (await this.once(tx, table, input.idempotencyKey, hash)) return;
-        const today = opDay();
-        const groupId = randomUUID();
-        const originals = async (column: "transfer_id" | "insurer_payment_id" | "withdrawal_id") =>
-          (await tx.execute<{ id: string; account_code: AccountCode; amount_cents: string }>(sql`SELECT id, account_code, amount_cents FROM financial_transactions WHERE ${sql.identifier(column)} = ${input.id}::uuid ORDER BY id`)).rows;
-        const already = await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE reverses_id = ${input.id}::uuid`);
-        if (already.rows.length) throw new ApiException("ALREADY_REVERSED");
-        if (input.kind === "transfer") {
-          const [o] = await tx.select().from(schema.transfers).where(eq(schema.transfers.id, input.id));
-          if (!o) throw new ApiException("NOT_FOUND");
-          if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
-          await lockAccounts(tx, [o.fromAccount, o.toAccount], { holder: user.id });
-          const [row] = await tx
-            .insert(schema.transfers)
-            .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, fromAccount: o.toAccount, toAccount: o.fromAccount, amountCents: o.amountCents, businessDate: today, reference: o.reference, reversesId: o.id, reason: input.reason, createdBy: user.id })
-            .returning();
-          if (!row) throw new ApiException("INTERNAL");
-          for (const t of await originals("transfer_id")) {
-            await post(tx, { groupId, account: t.account_code, amountCents: -Number(t.amount_cents), kind: "reversal", businessDate: today, userId: user.id, transferId: row.id, reverses: Number(t.id), note: input.reason });
-          }
-        } else if (input.kind === "insurer_payment") {
-          const [o] = await tx.select().from(schema.insurerPayments).where(eq(schema.insurerPayments.id, input.id));
-          if (!o) throw new ApiException("NOT_FOUND");
-          if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
-          // The reversal frees the periods it covered (owner decision 03/12/2026): same lock as paying.
-          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`insurer-pay:${o.insurerId}`}, 7))`);
-          await lockAccounts(tx, [o.accountCode], { holder: user.id });
-          const [row] = await tx
-            .insert(schema.insurerPayments)
-            .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, insurerId: o.insurerId, accountCode: o.accountCode, amountCents: o.amountCents, businessDate: today, reference: o.reference, note: o.note, coversMonth: o.coversMonth, reversesId: o.id, reason: input.reason, createdBy: user.id })
-            .returning();
-          if (!row) throw new ApiException("INTERNAL");
-          for (const t of await originals("insurer_payment_id")) {
-            await post(tx, { groupId, account: t.account_code, amountCents: -Number(t.amount_cents), kind: "reversal", businessDate: today, userId: user.id, insurerPaymentId: row.id, reverses: Number(t.id), note: input.reason });
-          }
-        } else {
-          const [o] = await tx.select().from(schema.bankWithdrawals).where(eq(schema.bankWithdrawals.id, input.id));
-          if (!o) throw new ApiException("NOT_FOUND");
-          if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
-          await lockAccounts(tx, ["bank"]);
-          const [row] = await tx
-            .insert(schema.bankWithdrawals)
-            .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: hash, reasonId: o.reasonId, amountCents: o.amountCents, businessDate: today, explanation: o.explanation, reference: o.reference, reversesId: o.id, reason: input.reason, createdBy: user.id })
-            .returning();
-          if (!row) throw new ApiException("INTERNAL");
-          for (const t of await originals("withdrawal_id")) {
-            await post(tx, { groupId, account: t.account_code, amountCents: -Number(t.amount_cents), kind: "reversal", businessDate: today, userId: user.id, withdrawalId: row.id, reverses: Number(t.id), note: input.reason });
-          }
-        }
-        await this.audit.record(tx, ctx, { action: `account.reverse_${input.kind}`, entityType: input.kind, entityId: input.id, reason: input.reason });
+        await this.reverseIn(tx, ctx, user, { ...input, requestHash: hash });
       });
     } catch (error) {
       rethrowConstraint(error);
     }
     this.changed();
     return this.balances(user);
+  }
+
+  /** The reverse movement itself, in the caller's transaction, on the operation date (also used by the manager's corrections). */
+  async reverseIn(tx: Tx, ctx: RequestContext, user: AuthUser, input: { idempotencyKey: string; requestHash: string; kind: Reversible; id: string; reason: string }): Promise<void> {
+    const table = input.kind === "transfer" ? "transfers" : input.kind === "insurer_payment" ? "insurer_payments" : "bank_withdrawals";
+    const today = opDay();
+    const groupId = randomUUID();
+    const originals = async (column: "transfer_id" | "insurer_payment_id" | "withdrawal_id") =>
+      (await tx.execute<{ id: string; account_code: AccountCode; amount_cents: string }>(sql`SELECT id, account_code, amount_cents FROM financial_transactions WHERE ${sql.identifier(column)} = ${input.id}::uuid ORDER BY id`)).rows;
+    const already = await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} WHERE reverses_id = ${input.id}::uuid`);
+    if (already.rows.length) throw new ApiException("ALREADY_REVERSED");
+    if (input.kind === "transfer") {
+      const [o] = await tx.select().from(schema.transfers).where(eq(schema.transfers.id, input.id));
+      if (!o) throw new ApiException("NOT_FOUND");
+      if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
+      await lockAccounts(tx, [o.fromAccount, o.toAccount], { holder: user.id });
+      const [row] = await tx
+        .insert(schema.transfers)
+        .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: input.requestHash, fromAccount: o.toAccount, toAccount: o.fromAccount, amountCents: o.amountCents, businessDate: today, reference: o.reference, reversesId: o.id, reason: input.reason, createdBy: user.id })
+        .returning();
+      if (!row) throw new ApiException("INTERNAL");
+      for (const t of await originals("transfer_id")) {
+        await post(tx, { groupId, account: t.account_code, amountCents: -Number(t.amount_cents), kind: "reversal", businessDate: today, userId: user.id, transferId: row.id, reverses: Number(t.id), note: input.reason });
+      }
+    } else if (input.kind === "insurer_payment") {
+      const [o] = await tx.select().from(schema.insurerPayments).where(eq(schema.insurerPayments.id, input.id));
+      if (!o) throw new ApiException("NOT_FOUND");
+      if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
+      // The reversal frees the periods it covered (owner decision 03/12/2026): same lock as paying.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`insurer-pay:${o.insurerId}`}, 7))`);
+      await lockAccounts(tx, [o.accountCode], { holder: user.id });
+      const [row] = await tx
+        .insert(schema.insurerPayments)
+        .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: input.requestHash, insurerId: o.insurerId, accountCode: o.accountCode, amountCents: o.amountCents, businessDate: today, reference: o.reference, note: o.note, coversMonth: o.coversMonth, reversesId: o.id, reason: input.reason, createdBy: user.id })
+        .returning();
+      if (!row) throw new ApiException("INTERNAL");
+      for (const t of await originals("insurer_payment_id")) {
+        await post(tx, { groupId, account: t.account_code, amountCents: -Number(t.amount_cents), kind: "reversal", businessDate: today, userId: user.id, insurerPaymentId: row.id, reverses: Number(t.id), note: input.reason });
+      }
+    } else {
+      const [o] = await tx.select().from(schema.bankWithdrawals).where(eq(schema.bankWithdrawals.id, input.id));
+      if (!o) throw new ApiException("NOT_FOUND");
+      if (o.reversesId) throw new ApiException("ALREADY_REVERSED");
+      await lockAccounts(tx, ["bank"]);
+      const [row] = await tx
+        .insert(schema.bankWithdrawals)
+        .values({ isHistorical: isHistorical(),  idempotencyKey: input.idempotencyKey, requestHash: input.requestHash, reasonId: o.reasonId, amountCents: o.amountCents, businessDate: today, explanation: o.explanation, reference: o.reference, reversesId: o.id, reason: input.reason, createdBy: user.id })
+        .returning();
+      if (!row) throw new ApiException("INTERNAL");
+      for (const t of await originals("withdrawal_id")) {
+        await post(tx, { groupId, account: t.account_code, amountCents: -Number(t.amount_cents), kind: "reversal", businessDate: today, userId: user.id, withdrawalId: row.id, reverses: Number(t.id), note: input.reason });
+      }
+    }
+    await this.audit.record(tx, ctx, { action: `account.reverse_${input.kind}`, entityType: input.kind, entityId: input.id, reason: input.reason });
   }
 
   /** The manager may allow the bank, and only the bank, to go below zero (SPEC 17.1). */

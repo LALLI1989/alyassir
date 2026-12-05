@@ -118,7 +118,8 @@ export class ExpensesService {
     return { items, total: total?.n ?? 0, page: q.page, pageSize: q.pageSize };
   }
 
-  private async get(db: DbOrTx, id: string): Promise<ExpenseDto> {
+  /** Also used by the manager's corrections. */
+  async get(db: DbOrTx, id: string): Promise<ExpenseDto> {
     const [dto] = await this.dtos(db, and(eq(schema.expenses.id, id)), 1, 0);
     if (!dto) throw new ApiException("NOT_FOUND");
     return dto;

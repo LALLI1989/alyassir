@@ -509,6 +509,7 @@ export class FinanceService {
       receiptId: r.payment.receiptId,
       receiptNumber: r.receiptNumber,
       dueSoon: r.payment.status === "in_collection" && r.cheque !== null && r.cheque.dueDate <= addDays(today, CHEQUE_ALERT_DAYS),
+      corrected: r.payment.correctionId !== null,
       version: r.payment.version,
     }));
   }

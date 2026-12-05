@@ -155,6 +155,8 @@ export interface PaymentDto {
   receiptNumber: string | null;
   /** Cheque due within 3 days (SPEC 14.1). */
   dueSoon: boolean;
+  /** Cancelled by a manager's correction, or recorded by one in its place (05/12/2026). */
+  corrected: boolean;
   version: number;
 }
 

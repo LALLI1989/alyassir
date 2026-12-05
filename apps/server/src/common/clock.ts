@@ -17,6 +17,8 @@ export interface Clock {
   historical: boolean;
   /** After going live: the manager's reason for an old date (money stays today). */
   lateReason: string | null;
+  /** A manager's correction (owner decision 05/12/2026): marks the movements it writes. */
+  correctionId?: string | null;
 }
 
 const store = new AsyncLocalStorage<{ clock?: Clock }>();
@@ -65,6 +67,21 @@ export function moneyDayOf(day: string): string {
 
 export function isHistorical(): boolean {
   return clock().historical;
+}
+
+/** The correction running now, if any (owner decision 05/12/2026). */
+export function correctionId(): string | null {
+  return clock().correctionId ?? null;
+}
+
+/**
+ * Runs one step of a manager's correction as if it happened on `day` (owner decision 05/12/2026): the
+ * rules, the money and the receipts use that date, and every movement written is marked with the
+ * correction. The historical mark stays that of the system (historical entry or live work).
+ */
+export function onDay<T>(day: string, correction: string, fn: () => Promise<T>): Promise<T> {
+  const c = clock();
+  return store.run({ clock: { day, moneyDay: day, historical: c.historical, lateReason: null, correctionId: correction } }, fn);
 }
 
 /** "When" a status changed: now, or noon of the operation date in historical entry (rules read the day). */

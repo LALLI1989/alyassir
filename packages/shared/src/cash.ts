@@ -219,6 +219,8 @@ export interface MovementDto {
   createdAt: string;
   userName: string | null;
   note: string | null;
+  /** Written by a manager's correction (05/12/2026): shown with the mark "correction". */
+  correction: boolean;
   /** What the movement belongs to, for the label and the reverse button. */
   ref:
     | { type: "payment"; policyNumber: string | null; clientName: string | null }

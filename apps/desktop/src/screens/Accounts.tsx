@@ -30,6 +30,7 @@ import {
 } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader, Pager } from "../components/common";
+import { CorrectionBadge, CorrectionButton, CorrectionHost, type CorrectionTarget } from "../components/corrections";
 import { Money, MoneyInput, formatDay, useOperationKey } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatMonth, formatTime } from "../lib/format";
@@ -50,6 +51,7 @@ export function Accounts({ onOpen }: { onOpen: (page: Page) => void }) {
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: () => api<AccountDto[]>("GET", "/api/accounts") });
   const [account, setAccount] = useState<AccountCodeDto>("drawer");
   const [action, setAction] = useState<Action | null>(null);
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   const negative = useMutation({
     mutationFn: (allow: boolean) => api<AccountDto[]>("PUT", "/api/accounts/bank-negative", { allow }),
     onSuccess: (list) => queries.setQueryData(["accounts"], list),
@@ -89,11 +91,12 @@ export function Accounts({ onOpen }: { onOpen: (page: Page) => void }) {
           {negative.error && <ErrorMessage error={asClientError(negative.error)} />}
         </div>
       )}
-      <Movements account={account} onReverse={(m) => setAction({ reverse: m })} />
+      <Movements account={account} onReverse={(m) => setAction({ reverse: m })} onCorrect={setCorrecting} />
       {isManager && <ListSettings kind="reasons" />}
       <Dialog open={action !== null} onOpenChange={(o) => !o && setAction(null)}>
         <DialogContent closeLabel={t("common.close")}>{action && <ActionDialog action={action} onClose={() => setAction(null)} />}</DialogContent>
       </Dialog>
+      <CorrectionHost target={correcting} onClose={() => setCorrecting(null)} />
     </div>
   );
 }
@@ -123,9 +126,9 @@ function useMovementLabel(): (m: MovementDto) => string {
   };
 }
 
-function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse: (m: MovementDto) => void }) {
+function Movements({ account, onReverse, onCorrect }: { account: AccountCodeDto; onReverse: (m: MovementDto) => void; onCorrect: (c: CorrectionTarget) => void }) {
   const { t } = useTranslation();
-  const { can } = useSession();
+  const { can, isManager } = useSession();
   const label = useMovementLabel();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -147,6 +150,14 @@ function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse:
     if (r.type === "transfer") return !r.reversed && !r.isReversal && can("sup.transfers") && m.amountCents < 0;
     if (r.type === "insurer_payment" || r.type === "withdrawal") return !r.reversed && !r.isReversal && can("sup.insurer_payments_withdrawals");
     return false;
+  };
+  // The manager's corrections (05/12/2026): reversed and recorded again, each on its own date.
+  const correction = (m: MovementDto): CorrectionTarget | null => {
+    const r = m.ref;
+    if (!isManager) return null;
+    if (r.type === "transfer" && !r.reversed && !r.isReversal && m.amountCents < 0) return { kind: "money", money: "transfer", id: r.id };
+    if ((r.type === "insurer_payment" || r.type === "withdrawal") && !r.reversed && !r.isReversal) return { kind: "money", money: r.type, id: r.id };
+    return null;
   };
   return (
     <Card>
@@ -195,12 +206,18 @@ function Movements({ account, onReverse }: { account: AccountCodeDto; onReverse:
                   <span className="inline-flex flex-wrap items-center gap-1">
                     {t(`cash.kinds.${m.kind}`, { defaultValue: m.kind })}
                     {"reversed" in m.ref && m.ref.reversed && <Badge variant="outline">{t("cash.reversed")}</Badge>}
+                    {m.correction && <CorrectionBadge />}
                   </span>
                 </Td>
                 <Td dir="auto">{label(m)}</Td>
                 <Td>{m.userName ?? t("messages.system")}</Td>
                 <Td className={m.amountCents < 0 ? "text-destructive" : "text-success"}><Money cents={m.amountCents} /></Td>
-                <Td className="text-end">{canReverse(m) && <Button size="sm" variant="outline" onClick={() => onReverse(m)}>{t("cash.reverse")}</Button>}</Td>
+                <Td className="text-end">
+                  <span className="inline-flex gap-1">
+                    {canReverse(m) && <Button size="sm" variant="outline" onClick={() => onReverse(m)}>{t("cash.reverse")}</Button>}
+                    {correction(m) && <CorrectionButton testId="correct-movement-button" onClick={() => onCorrect(correction(m) as CorrectionTarget)} />}
+                  </span>
+                </Td>
               </Tr>
             ))}
           </TBody>

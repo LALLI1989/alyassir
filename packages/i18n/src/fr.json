@@ -614,7 +614,16 @@
       "DRAWER_NOT_IN_HISTORICAL": "Pas de prise ni de clôture du tiroir pendant la saisie de l'historique.",
       "INSTALMENTS_CUSTOM_INVALID": "Échéances saisies à la main incorrectes : dates dans l'ordre et parts égales au montant de la police.",
       "RECOVERY_INVALID": "Nom d'utilisateur ou code de récupération incorrect.",
-      "RECOVERY_LOCKED": "Récupération bloquée temporairement après 5 essais erronés. Réessayez dans 15 minutes."
+      "RECOVERY_LOCKED": "Récupération bloquée temporairement après 5 essais erronés. Réessayez dans 15 minutes.",
+      "DATE_OUT_OF_RANGE": "La date doit être comprise entre le 01/05/2026 et aujourd'hui.",
+      "PERIODS_OVERLAP": "Ces dates chevauchent une autre période de la même police.",
+      "AMOUNT_CLOSED_PERIOD": "Le montant d'une période annulée ou résiliée ne change pas : le remboursement est déjà sorti. Corrigez seulement les autres champs.",
+      "AMOUNT_BELOW_PAID": "Le nouveau montant est inférieur à ce qui a déjà été payé. Corrigez d'abord les paiements.",
+      "INSURER_PAYMENT_COVERS": "Un paiement à l'ancienne compagnie couvre cette police. Corrigez d'abord ce paiement dans « Comptes ».",
+      "VEHICLE_SHARED": "Un véhicule de cette police figure sur une autre police de l'ancien client : il ne peut pas être déplacé.",
+      "VEHICLE_HAS_POLICIES": "Ce véhicule figure sur une police de son propriétaire actuel. Corrigez le client de la police : le véhicule suivra.",
+      "PAYMENT_NOT_CORRECTABLE": "Ce paiement ne peut pas être corrigé : rejeté ou annulé, frais d'une opération, ou ce qu'il a réglé est devenu une dette ou est tombé.",
+      "INSTALMENT_TOTAL_MISMATCH": "Le total des échéances doit rester le même."
     },
     "fields": {
       "required": "Ce champ est obligatoire.",
@@ -663,7 +672,11 @@
       "period_twice": "La même police est cochée deux fois.",
       "period_other_insurer": "Une des polices n'est pas de cette compagnie.",
       "period_after_month": "Une des polices commence après le mois choisi.",
-      "period_already_covered": "Une des polices est déjà réglée par un autre virement. Actualisez la liste."
+      "period_already_covered": "Une des polices est déjà réglée par un autre virement. Actualisez la liste.",
+      "before_received": "La date de confirmation est avant la date de réception.",
+      "before_accident": "La date de déclaration est avant la date de l'accident.",
+      "vehicle_removed_before": "Un véhicule a quitté cette période avant la nouvelle date de début.",
+      "instalment_closed": "Seules les échéances non réglées se corrigent."
     }
   },
   "money": {
@@ -1733,5 +1746,64 @@
     "exists": "Vous avez un code de récupération depuis le {{time}}.",
     "none": "Vous n'avez pas encore de code de récupération. Créez-le maintenant et imprimez-le.",
     "create": "Créer un nouveau code"
+  },
+  "corrections": {
+    "button": "Corriger",
+    "delete": "Supprimer",
+    "mark": "Correction",
+    "reason": "Motif de la correction",
+    "reasonHint": "Conservé dans le journal d'audit avec les valeurs avant et après.",
+    "changeClient": "Autre client",
+    "moneyHint": "Le programme annule le mouvement erroné à sa date et enregistre le bon à la sienne : les soldes deviennent ceux d'une saisie correcte.",
+    "policy": {
+      "title": "Corriger la période {{seq}} de la police {{number}}",
+      "intro": "Corrigez ce qui a été saisi par erreur dans cette période ou dans la police. La correction ne crée pas d'opération.",
+      "clientHint": "La police passe à ce client avec ses paiements, dettes, reçus, sinistres et véhicules.",
+      "insurerHint": "La compagnie change : attestations et sinistres suivent. Refusé si un versement à l'ancienne compagnie couvre cette police.",
+      "amountClosed": "Période résiliée ou annulée : son montant ne change pas.",
+      "datesHint": "Les attestations, l'opération et les échéances restées au calendrier d'origine suivent la date de début."
+    },
+    "instalments": {
+      "button": "Corriger les échéances",
+      "title": "Corriger les échéances non payées",
+      "intro": "Modifiez les dates et montants des échéances non payées. Le total reste le même, et aucune échéance ne descend sous ce qui en est payé.",
+      "before": "Total avant",
+      "after": "Total après",
+      "difference": "Écart"
+    },
+    "payment": {
+      "title": "Corriger le paiement",
+      "intro": "Saisissez le paiement tel qu'il a eu lieu. L'ancien est annulé à ses dates, le bon est enregistré à la sienne avec un nouveau reçu et réparti sur les échéances et dettes.",
+      "receivedOn": "Reçu le",
+      "collection": "Encaissement",
+      "confirmed": "Confirmé",
+      "confirmedOn": "Confirmé le",
+      "inCollection": "Reste « en cours d'encaissement » jusqu'à confirmation ou rejet.",
+      "deleteTitle": "Supprimer le paiement",
+      "deleteIntro": "L'effet de ce paiement disparaît à ses dates : ce qu'il réglait redevient dû et son reçu est annulé."
+    },
+    "expense": {
+      "title": "Corriger la dépense",
+      "intro": "Corrigez la dépense telle qu'elle a eu lieu. Pour une dépense approuvée, l'ancien montant est rendu à sa date et le bon dépensé à la sienne.",
+      "deleteTitle": "Supprimer la dépense",
+      "deleteIntro": "Le montant revient sur son compte à sa date, et la dépense est annulée."
+    },
+    "money": {
+      "transfer": "Corriger le transfert",
+      "insurer_payment": "Corriger le versement à la compagnie",
+      "withdrawal": "Corriger le retrait bancaire",
+      "intro": "Saisissez l'opération telle qu'elle a eu lieu. Le programme annule l'ancienne à sa date et enregistre la bonne à la sienne, en une seule étape.",
+      "periods": "Polices couvertes par le versement ({{n}})"
+    },
+    "claim": {
+      "title": "Corriger le sinistre",
+      "intro": "Corrigez la police du sinistre (parmi celles du même client) et les dates de l'accident et de la déclaration.",
+      "declaredOn": "Date de déclaration"
+    },
+    "vehicle": {
+      "button": "Changer de propriétaire",
+      "title": "Changer le propriétaire du véhicule {{plate}}",
+      "intro": "Pour un véhicule saisi sous le mauvais client. S'il figure sur une police, corrigez plutôt le client de la police."
+    }
   }
 }

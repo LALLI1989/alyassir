@@ -27,6 +27,7 @@ import {
 } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader, Pager } from "../components/common";
+import { CorrectionBadge, CorrectionButton, CorrectionHost, isCorrectable, type CorrectionTarget } from "../components/corrections";
 import { ReceiptButton } from "../components/finance";
 import { Code, Money, formatDay } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
@@ -60,11 +61,12 @@ type StatusFilter = "all" | PaymentDto["status"];
 /** All payments; "in collection" ones are confirmed or rejected here (SPEC 14.1). */
 export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
   const { t } = useTranslation();
-  const { can } = useSession();
+  const { can, isManager } = useSession();
   const [status, setStatus] = useState<StatusFilter>(can("sup.confirm_collection") ? "in_collection" : "all");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [acting, setActing] = useState<{ payment: PaymentDto; action: "confirm" | "reject" } | null>(null);
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   const list = useQuery({
     queryKey: ["payments", status, q, page],
     queryFn: () => api<PageOf<PaymentDto>>("GET", `/api/payments?q=${encodeURIComponent(q)}&status=${status}&page=${page}&pageSize=25`),
@@ -134,10 +136,21 @@ export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
                     </div>
                   </Td>
                   <Td><Money cents={x.amountCents} /></Td>
-                  <Td><PaymentStatusBadge status={x.status} /></Td>
+                  <Td>
+                    <span className="inline-flex flex-wrap gap-1">
+                      <PaymentStatusBadge status={x.status} />
+                      {x.corrected && <CorrectionBadge />}
+                    </span>
+                  </Td>
                   <Td>
                     <div className="flex justify-end gap-1">
                       <ReceiptButton receiptId={x.receiptId} />
+                      {isManager && isCorrectable(x) && (
+                        <>
+                          <CorrectionButton onClick={() => setCorrecting({ kind: "payment", payment: x })} />
+                          <CorrectionButton remove onClick={() => setCorrecting({ kind: "deletePayment", payment: x })} />
+                        </>
+                      )}
                       {canConfirm && x.status === "in_collection" && <Button size="sm" onClick={() => setActing({ payment: x, action: "confirm" })}>{t("finance.confirm")}</Button>}
                       {canConfirm && x.method !== "cash" && (x.status === "in_collection" || x.status === "confirmed") && (
                         <Button size="sm" variant="destructive" onClick={() => setActing({ payment: x, action: "reject" })}>{x.status === "confirmed" ? t("finance.bounce") : t("finance.reject")}</Button>
@@ -158,6 +171,7 @@ export function Payments({ onOpen }: { onOpen: (page: Page) => void }) {
           {acting && <CollectionDialog payment={acting.payment} action={acting.action} onClose={() => setActing(null)} />}
         </DialogContent>
       </Dialog>
+      <CorrectionHost target={correcting} onClose={() => setCorrecting(null)} />
     </div>
   );
 }

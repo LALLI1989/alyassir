@@ -37,25 +37,25 @@ test("the manager corrects a policy's start date and a payment's amount", async 
   const catalog = await (await request.get(`${API}/api/insurance/catalog`, { headers: auth })).json();
   const type = catalog.types.find((x: { name: string }) => x.name === "Assurance moto").id as string;
   const duration = catalog.durations.find((d: { months: number }) => d.months === 1).id as string;
-  const client = await (await request.post(`${API}/api/clients`, { headers: auth, data: { kind: "individual", fullName: "Hamid CORRIGE", idType: "cin", idNumber: "CR778899", phone: "0660778899" } })).json();
-  const vehicle = await (await request.post(`${API}/api/vehicles`, { headers: auth, data: { clientId: client.id, plateType: "ww", plate: "WW778899", fiscalPower: 5, fuel: "petrol", brand: "Yamaha" } })).json();
-  // A cheque of 500 MAD typed when it was 400 MAD.
+  const madeClient = await request.post(`${API}/api/clients`, { headers: auth, data: { kind: "individual", fullName: "Hamid CORRIGE", idType: "cin", idNumber: "CR778899", phone: "0660778899" } });
+  expect(madeClient.ok(), await madeClient.text()).toBe(true);
+  const client = await madeClient.json();
+  const madeVehicle = await request.post(`${API}/api/vehicles`, { headers: auth, data: { clientId: client.id, plateType: "ww", plate: "WW778899", fiscalPower: 5, fuel: "petrol", brand: "Yamaha" } });
+  expect(madeVehicle.ok(), await madeVehicle.text()).toBe(true);
+  const vehicle = await madeVehicle.json();
   const created = await request.post(`${API}/api/policies`, {
     headers: auth,
-    data: {
-      idempotencyKey: crypto.randomUUID(),
-      clientId: client.id,
-      insuranceTypeId: type,
-      policyNumber: "POL-COR-001",
-      coverageDurationId: duration,
-      totalAmountCents: 150_000,
-      isFleet: false,
-      vehicles: [{ vehicleId: vehicle.id, certificateNumber: "ATT-COR-001" }],
-      finance: { payments: [{ method: "cheque", amountCents: 50_000, cheque: { number: "5566778", bank: "CIH", drawerName: "Hamid CORRIGE", dueDate: shift(today, 5) } }] },
-    },
+    data: { idempotencyKey: crypto.randomUUID(), clientId: client.id, insuranceTypeId: type, policyNumber: "POL-COR-001", coverageDurationId: duration, totalAmountCents: 150_000, isFleet: false, vehicles: [{ vehicleId: vehicle.id, certificateNumber: "ATT-COR-001" }] },
   });
-  expect(created.status()).toBe(201);
-  const period = (await created.json()).periods[0] as { startDate: string; endDate: string };
+  expect(created.status(), await created.text()).toBe(201);
+  const policy = await created.json();
+  // A cheque of 500 MAD typed when it was 400 MAD.
+  const paid = await request.post(`${API}/api/policies/${policy.id}/payments`, {
+    headers: auth,
+    data: { idempotencyKey: crypto.randomUUID(), method: "cheque", amountCents: 50_000, cheque: { number: "5566778", bank: "CIH", drawerName: "Hamid CORRIGE", dueDate: shift(today, 5) } },
+  });
+  expect(paid.ok(), await paid.text()).toBe(true);
+  const period = policy.periods[0] as { startDate: string; endDate: string };
   const start = shift(period.startDate, -1);
   const end = shift(period.endDate, -1);
 

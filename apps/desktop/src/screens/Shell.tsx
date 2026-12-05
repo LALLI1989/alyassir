@@ -127,11 +127,12 @@ function useTheme(): [boolean, () => void] {
   return [dark, () => setDark((d) => !d)];
 }
 
-function NavItem({ active, icon, label, badge, onClick, disabled }: { active: boolean; icon: ReactNode; label: string; badge?: number; onClick: () => void; disabled?: boolean }) {
+function NavItem({ active, icon, label, badge, onClick, disabled, page }: { active: boolean; icon: ReactNode; label: string; badge?: number; onClick: () => void; disabled?: boolean; page?: Page }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      {...(page ? openAttr(page) : {})}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex w-full items-center gap-2 rounded-md px-3 py-2 text-start text-sm transition-colors [&_svg]:size-4",
@@ -272,6 +273,7 @@ export function Shell() {
   if (usb?.state === "block") mainContent = <UsbBlockPage state={usb} />;
   return (
     <div className="flex min-h-screen">
+      <OpenInWindowMenu />
       <aside className="flex w-64 shrink-0 flex-col gap-4 border-e bg-card p-3">
         <div className="flex items-center gap-2 px-2 pt-2">
           <Building2 className="size-5 text-primary" />

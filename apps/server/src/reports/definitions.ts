@@ -1,6 +1,7 @@
 /**
- * The reports of SPEC 19 (plus "insurer_remittance", 03/12/2026): who may open each one, its filters, its columns and its query.
- * Every query reads only; amounts stay integer cents. No commissions, profits or insurer debts.
+ * The reports of SPEC 19 (plus "insurer_remittance", 03/12/2026, and the two ACAPS registers, 05/12/2026): who may
+ * open each one, its filters, its columns and its query. Every query reads only; amounts stay integer cents. No
+ * profits or insurer debts; the one commission is the production register's column, from the type's rate.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { tr, word, type Lang } from "./texts";
@@ -13,8 +14,8 @@ export interface ColumnDef {
   words?: string;
   /** Write a stored value out in the chosen language (when one prefix is not enough). */
   format?: (value: string, lang: Lang) => string;
-  /** Sum this column in the totals line. */
-  total?: boolean;
+  /** Sum this column in the totals line (a function: only for some filters). */
+  total?: boolean | ((req: QueryInput["req"]) => boolean);
 }
 
 /** "prefix:code" values: a list item with a code is translated, one without keeps its name. */
@@ -77,6 +78,15 @@ function accountFilter(col: SQL, q: QueryInput): SQL {
 }
 
 const both = (a: PermissionCode, b?: PermissionCode) => (v: Visibility) => v.can("reports.view") && v.can(a) && (!b || v.can(b));
+
+/** The operations that create a period: their premium is the period's amount, their date of effect its start. */
+const PERIOD_OPS = sql.raw(`('new_issue', 'renewal', 'policy_change')`);
+/** Every production act of the register; annulments and cancellations have their own report. */
+const PRODUCTION_OPS = sql.raw(`('new_issue', 'renewal', 'policy_change', 'vehicle_change', 'plate_change', 'duplicate', 'fleet_add_vehicle', 'fleet_remove_vehicle')`);
+/** The day the money of a payment came in: its drawer or bank movement (cash on receipt, others on confirmation). */
+const MONEY_IN = sql.raw(
+  `coalesce((SELECT max(ft.business_date) FROM financial_transactions ft WHERE ft.payment_id = pm.id AND ft.amount_cents > 0 AND ft.reverses_transaction_id IS NULL), pm.received_on)`,
+);
 
 export const REPORTS: ReportDef[] = [
   {
@@ -337,6 +347,70 @@ export const REPORTS: ReportDef[] = [
       ORDER BY pp.start_date, p.policy_number, pp.seq LIMIT ${q.limit}`,
   },
   {
+    // ACAPS "Registre des actes de production" (owner decision 05/12/2026): one line per production act. A new issue is
+    // an "affaire nouvelle", a renewal an "affaire renouvelee", every other change an "avenant". It shows the payments to
+    // the insurer, so it needs the safe and bank. The commission is the premium times the type's rate, or left empty.
+    code: "production_register",
+    allowed: (v) => v.can("reports.view") && v.can("policies.view") && v.vault,
+    filters: ["period", "insurer", "origin", "commission"],
+    columns: [
+      { key: "opDate", type: "date" },
+      { key: "nature", type: "text", words: "reports.productionNature" },
+      { key: "subscriber", type: "text" },
+      { key: "insuranceCategory", type: "text" },
+      { key: "policyNumber", type: "code" },
+      { key: "effectiveDate", type: "date" },
+      { key: "premium", type: "money", total: true },
+      { key: "commission", type: "money", total: (req) => req.commission !== "empty" },
+      { key: "collectedOn", type: "date" },
+      // One payment may cover several policies: its whole amount is shown on each (no total).
+      { key: "remitReference", type: "code" },
+      { key: "remitAmount", type: "money" },
+      { key: "remitDate", type: "date" },
+    ],
+    query: (q) => sql`
+      SELECT ${DAY("x.op_date")} AS "opDate", x.nature, x.subscriber, x.category AS "insuranceCategory", x."policyNumber",
+        ${DAY("x.effective")} AS "effectiveDate", x.premium,
+        CASE WHEN ${q.req.commission !== "empty"} AND x.rate IS NOT NULL AND x.premium IS NOT NULL THEN round(x.premium * x.rate / 10000.0)::bigint END AS commission,
+        ${DAY("x.collected")} AS "collectedOn", x.remit_reference AS "remitReference", x.remit_amount AS "remitAmount", ${DAY("x.remit_date")} AS "remitDate"
+      FROM (
+        SELECT o.op_date, o.created_at, o.is_historical, p.insurer_id,
+          CASE o.operation_type WHEN 'new_issue' THEN 'new' WHEN 'renewal' THEN 'renewal' ELSE 'avenant' END AS nature,
+          ${CLIENT} AS subscriber, t.name AS category, p.policy_number AS "policyNumber", t.commission_rate_bp AS rate,
+          CASE WHEN o.operation_type IN ${PERIOD_OPS} THEN pp.start_date ELSE o.op_date END AS effective,
+          CASE WHEN o.operation_type IN ${PERIOD_OPS} THEN pp.total_amount_cents ELSE o.price_difference_cents END AS premium,
+          -- Collected: the day the last money came in, once nothing is left to pay; empty until then. An avenant is
+          -- collected when it was paid at once (its fee and price difference); one added to the debts stays empty.
+          CASE
+            WHEN o.operation_type IN ${PERIOD_OPS} THEN CASE WHEN pp.collection_status = 'paid' THEN
+              (SELECT max(${MONEY_IN}) FROM payments pm WHERE pm.period_id = pp.id AND pm.operation_id IS NULL AND pm.status IN ('collected', 'confirmed')) END
+            ELSE (SELECT CASE WHEN o.net_cents > 0 AND sum(pm.amount_cents) >= o.net_cents THEN max(${MONEY_IN}) END
+              FROM payments pm WHERE pm.operation_id = o.id AND pm.status IN ('collected', 'confirmed'))
+          END AS collected,
+          pay.reference AS remit_reference, pay.amount_cents AS remit_amount, pay.business_date AS remit_date
+        FROM policy_operations o
+        JOIN policies p ON p.id = o.policy_id
+        JOIN policy_periods pp ON pp.id = o.period_id
+        JOIN clients c ON c.id = p.client_id
+        JOIN insurance_types t ON t.id = p.insurance_type_id
+        -- The payment to the insurer that covers the period ("insurer_remittance"), for the acts that create one.
+        LEFT JOIN LATERAL (
+          SELECT rip.reference, rip.amount_cents, rip.business_date
+          FROM insurer_payment_periods rl JOIN insurer_payments rip ON rip.id = rl.insurer_payment_id
+          WHERE rl.period_id = pp.id AND rip.reverses_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM insurer_payments rx WHERE rx.reverses_id = rip.id)
+          LIMIT 1
+        ) pay ON o.operation_type IN ${PERIOD_OPS}
+        WHERE o.operation_type IN ${PRODUCTION_OPS}
+      ) x
+      WHERE ${where([
+        origin("x.is_historical", q),
+        between(sql`x.op_date`, q),
+        q.req.insurerId && sql`x.insurer_id = ${q.req.insurerId}`,
+      ])}
+      ORDER BY x.op_date, x.created_at LIMIT ${q.limit}`,
+  },
+  {
     code: "expenses",
     allowed: both("expenses.view"),
     filters: ["period", "status", "user", "origin"],
@@ -492,6 +566,41 @@ export const REPORTS: ReportDef[] = [
         between(sql`cl.declared_on`, q),
         q.req.insurerId && sql`cl.insurer_id = ${q.req.insurerId}`,
         q.req.status && sql`cl.status = ${q.req.status}`,
+      ])}
+      ORDER BY cl.declared_on, cl.created_at LIMIT ${q.limit}`,
+  },
+  {
+    // ACAPS "Registre des sinistres, reglements et recours" (annex 3, owner decision 05/12/2026): one line per claim,
+    // dated by its settlement once settled, by its declaration until then. The settled amount is the compensated one.
+    code: "claims_register",
+    allowed: both("claims.view"),
+    filters: ["period", "insurer", "origin"],
+    columns: [
+      { key: "opDate", type: "date" },
+      { key: "accidentDate", type: "date" },
+      { key: "declarationReceived", type: "date" },
+      { key: "policyNumber", type: "code" },
+      { key: "insured", type: "text" },
+      { key: "insuranceCategory", type: "text" },
+      { key: "insurerReference", type: "code" },
+      { key: "beneficiary", type: "text" },
+      { key: "settlementReference", type: "code" },
+      { key: "settlementAmount", type: "money", total: true },
+      { key: "settlementDate", type: "date" },
+      { key: "recourse", type: "money", total: true },
+      { key: "remarks", type: "text" },
+    ],
+    query: (q) => sql`
+      SELECT ${DAY("coalesce(cl.settlement_date, cl.declared_on)")} AS "opDate", ${DAY("cl.accident_date")} AS "accidentDate",
+        ${DAY("cl.declared_on")} AS "declarationReceived", p.policy_number AS "policyNumber", ${CLIENT} AS insured, t.name AS "insuranceCategory",
+        cl.claim_number AS "insurerReference", nullif(cl.beneficiary, '') AS beneficiary, nullif(cl.settlement_reference, '') AS "settlementReference",
+        cl.compensated_cents AS "settlementAmount", ${DAY("cl.settlement_date")} AS "settlementDate", cl.recourse_cents AS recourse,
+        nullif(cl.notes, '') AS remarks
+      FROM claims cl JOIN clients c ON c.id = cl.client_id JOIN policies p ON p.id = cl.policy_id JOIN insurance_types t ON t.id = p.insurance_type_id
+      WHERE ${where([
+        origin("cl.is_historical", q),
+        between(sql`cl.declared_on`, q),
+        q.req.insurerId && sql`cl.insurer_id = ${q.req.insurerId}`,
       ])}
       ORDER BY cl.declared_on, cl.created_at LIMIT ${q.limit}`,
   },

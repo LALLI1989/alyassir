@@ -2,7 +2,17 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import type { AgencySettingsDto, ExcelFileDto, ReportCode, ReportColumn, ReportDto, ReportInfoDto, ReportRequest, ReportsIndexDto } from "@alyassir/shared";
+import {
+  COMMISSION_MODES,
+  type AgencySettingsDto,
+  type ExcelFileDto,
+  type ReportCode,
+  type ReportColumn,
+  type ReportDto,
+  type ReportInfoDto,
+  type ReportRequest,
+  type ReportsIndexDto,
+} from "@alyassir/shared";
 import { Alert, Button, Card, CardContent, Input, Label, NativeSelect, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
 import { adapter, asClientError } from "../adapters";
 import { PageHeader } from "../components/common";
@@ -103,6 +113,7 @@ export function Reports() {
       ...(has("method") && filters.method ? { method: filters.method } : {}),
       ...(has("origin") && filters.origin ? { origin: filters.origin } : {}),
       ...(has("responsible") && filters.responsibleClientId ? { responsibleClientId: filters.responsibleClientId } : {}),
+      ...(has("commission") ? { commission: filters.commission ?? "computed" } : {}),
     };
   };
   const run = useMutation({ mutationFn: () => api<ReportDto>("POST", `/api/reports/${code}`, body()) });
@@ -195,6 +206,14 @@ export function Reports() {
                 <Select id="reportResponsible" label={t("reports.filters.responsible")} value={filters.responsibleClientId ?? ""} onChange={(v) => set({ responsibleClientId: pick(v) })}>
                   {data?.responsibles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </Select>
+              )}
+              {has("commission") && (
+                <div className="grid gap-1">
+                  <Label htmlFor="reportCommission">{t("reports.filters.commission")}</Label>
+                  <NativeSelect id="reportCommission" value={filters.commission ?? "computed"} onChange={(e) => set({ commission: e.target.value as Filters["commission"] })}>
+                    {COMMISSION_MODES.map((m) => <option key={m} value={m}>{t(`reports.commissionModes.${m}`)}</option>)}
+                  </NativeSelect>
+                </div>
               )}
               <Button onClick={() => { setSaved(null); run.mutate(); }} disabled={run.isPending}>
                 {t("reports.show")}

@@ -334,6 +334,11 @@ export function ClaimDialog({ claim, policyId, onClose }: { claim: ClaimDto | nu
   const [description, setDescription] = useState(claim?.description ?? "");
   const [requested, setRequested] = useState<number | null>(claim?.requestedCents ?? null);
   const [compensated, setCompensated] = useState<number | null>(claim?.compensatedCents ?? null);
+  // The claims register (05/12/2026): who is paid, how and when, and the recourse.
+  const [beneficiary, setBeneficiary] = useState(claim?.beneficiary ?? "");
+  const [settlementReference, setSettlementReference] = useState(claim?.settlementReference ?? "");
+  const [settlementDate, setSettlementDate] = useState(claim?.settlementDate ?? "");
+  const [recourse, setRecourse] = useState<number | null>(claim?.recourseCents ?? null);
   const [notes, setNotes] = useState(claim?.notes ?? "");
   const [status, setStatus] = useState<ClaimStatusCode>(claim?.status ?? "declared");
   const [reason, setReason] = useState("");
@@ -341,7 +346,21 @@ export function ClaimDialog({ claim, policyId, onClose }: { claim: ClaimDto | nu
   const run = useMutation({
     mutationFn: () =>
       claim
-        ? api<ClaimDto>("PATCH", `/api/claims/${claim.id}`, { version: claim.version, claimNumber, place, description, requestedCents: requested, compensatedCents: compensated, notes, status, reason })
+        ? api<ClaimDto>("PATCH", `/api/claims/${claim.id}`, {
+            version: claim.version,
+            claimNumber,
+            place,
+            description,
+            requestedCents: requested,
+            compensatedCents: compensated,
+            beneficiary,
+            settlementReference,
+            settlementDate: settlementDate || null,
+            recourseCents: recourse,
+            notes,
+            status,
+            reason,
+          })
         : api<ClaimDto>("POST", "/api/claims", { policyId, claimNumber, accidentDate, place, description, requestedCents: requested, notes, lateReason }),
     onSuccess: async () => {
       await Promise.all(["claims", "reminders"].map((k) => queries.invalidateQueries({ queryKey: [k] })));
@@ -379,6 +398,18 @@ export function ClaimDialog({ claim, policyId, onClose }: { claim: ClaimDto | nu
               <NativeSelect id="claimStatus" value={status} onChange={(e) => setStatus(e.target.value as ClaimStatusCode)}>
                 {CLAIM_STATUSES.map((s) => <option key={s} value={s}>{t(`followup.claimStatus.${s}`)}</option>)}
               </NativeSelect>
+            </Field>
+            <Field id="claimBeneficiary" label={`${t("followup.beneficiary")} ${t("common.optional")}`} error={fieldError(fields.beneficiary)}>
+              <Input id="claimBeneficiary" dir="auto" value={beneficiary} onChange={(e) => setBeneficiary(e.target.value)} />
+            </Field>
+            <Field id="claimSettlementReference" label={`${t("followup.settlementReference")} ${t("common.optional")}`} error={fieldError(fields.settlementReference)}>
+              <Input id="claimSettlementReference" dir="ltr" value={settlementReference} onChange={(e) => setSettlementReference(e.target.value)} />
+            </Field>
+            <Field id="claimSettlementDate" label={`${t("followup.settlementDate")} ${t("common.optional")}`} error={fieldError(fields.settlementDate)}>
+              <Input id="claimSettlementDate" type="date" dir="ltr" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} />
+            </Field>
+            <Field id="claimRecourse" label={`${t("followup.recourse")} ${t("common.optional")}`} error={fieldError(fields.recourseCents)}>
+              <MoneyInput id="claimRecourse" cents={recourse} onChange={setRecourse} />
             </Field>
           </>
         )}

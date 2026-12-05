@@ -39,18 +39,22 @@ const documentNumber = requiredText(40).refine((v) => /^[\p{L}\p{N}\s/._-]+$/u.t
 export const insurerSchema = z.object({ name: latinName(100) });
 export const updateInsurerSchema = insurerSchema.extend({ version });
 
+/** The commission rate of a type in basis points (1 250 = 12.5 %), for the production register alone (05/12/2026). */
+const commissionRate = z.number({ invalid_type_error: "rate_range" }).int("rate_range").min(0, "rate_range").max(10_000, "rate_range");
+
 export const insuranceTypeSchema = z
   .object({
     insurerId: uuid,
     name: latinName(120),
     requiresVehicle: z.boolean(),
     supportsFleet: z.boolean(),
+    commissionRateBp: commissionRate.nullable().default(null),
   })
   // A fleet is a group of vehicles: a type without vehicles cannot be a fleet type.
   .refine((v) => v.requiresVehicle || !v.supportsFleet, { message: "fleet_needs_vehicle", path: ["supportsFleet"] });
 export type InsuranceTypeInput = z.infer<typeof insuranceTypeSchema>;
-/** Only the names change once a type exists; its rules stay (archive it and add a new one). */
-export const updateInsuranceTypeSchema = z.object({ version, name: latinName(120) });
+/** Only the name and the commission rate change once a type exists; its rules stay (archive it and add a new one). */
+export const updateInsuranceTypeSchema = z.object({ version, name: latinName(120), commissionRateBp: commissionRate.nullable().optional() });
 
 export const coverageDurationSchema = z.object({ months: z.number().int().min(1, "months_range").max(60, "months_range") });
 

@@ -14,12 +14,15 @@ export const REPORT_CODES = [
   "movements",
   "insurer_withdrawals",
   "insurer_remittance",
+  // The ACAPS registers (owner decision 05/12/2026).
+  "production_register",
   "expenses",
   "closings",
   "collections",
   "clients",
   "vehicles",
   "claims",
+  "claims_register",
   "cancellations",
   "user_activity",
   "audit",
@@ -28,7 +31,10 @@ export const REPORT_CODES = [
 export type ReportCode = (typeof REPORT_CODES)[number];
 
 /** Filters a report may offer (the screen shows only the ones the report uses). */
-export const REPORT_FILTERS = ["period", "insurer", "type", "status", "user", "account", "method", "origin", "responsible"] as const;
+export const REPORT_FILTERS = ["period", "insurer", "type", "status", "user", "account", "method", "origin", "responsible", "commission"] as const;
+
+/** The commission column of the production register: computed from the type's rate, or left empty to write by hand. */
+export const COMMISSION_MODES = ["computed", "empty"] as const;
 export type ReportFilter = (typeof REPORT_FILTERS)[number];
 
 /** Rows are capped; the screen asks to narrow the filters beyond that. */
@@ -52,6 +58,8 @@ export const reportRequestSchema = z
     origin: z.enum(["historical", "live"]).optional(),
     /** The client who answers for the debt (owner decision 03/12/2026). */
     responsibleClientId: uuid.optional(),
+    /** The production register: computed (the default) or empty commission column. */
+    commission: z.enum(COMMISSION_MODES).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.from && v.to && v.from > v.to) ctx.addIssue({ code: "custom", message: "end_before_start", path: ["to"] });

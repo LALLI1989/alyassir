@@ -102,7 +102,7 @@ export class ReportsService {
       return out;
     });
     const totals: Record<string, number> = {};
-    for (const c of def.columns.filter((x) => x.total)) totals[c.key] = rows.reduce((n, r) => n + (typeof r[c.key] === "number" ? (r[c.key] as number) : 0), 0);
+    for (const c of def.columns.filter((x) => (typeof x.total === "function" ? x.total(full) : x.total))) totals[c.key] = rows.reduce((n, r) => n + (typeof r[c.key] === "number" ? (r[c.key] as number) : 0), 0);
 
     return {
       code: def.code,
@@ -137,6 +137,7 @@ export class ReportsService {
     if (req.account && def.filters.includes("account")) parts.push(`${tr(lang, "reports.filters.account")}: ${word(lang, "finance.accounts", req.account)}`);
     if (req.method && def.filters.includes("method")) parts.push(`${tr(lang, "reports.filters.method")}: ${word(lang, "finance.methods", req.method)}`);
     if (req.origin && def.filters.includes("origin")) parts.push(`${tr(lang, "reports.filters.origin")}: ${word(lang, "reports.origins", req.origin)}`);
+    if (def.filters.includes("commission")) parts.push(`${tr(lang, "reports.filters.commission")}: ${word(lang, "reports.commissionModes", req.commission ?? "computed")}`);
     if (req.responsibleClientId && def.filters.includes("responsible")) parts.push(`${tr(lang, "reports.filters.responsible")}: ${await name("clients", "full_name", req.responsibleClientId)}`);
     return parts.join(" · ");
   }

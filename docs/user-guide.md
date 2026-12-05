@@ -69,6 +69,7 @@
 ## 9. المتابعة
 - «التذكيرات»: البوالص القريبة من الانتهاء (30 يومًا)، الأقساط، الديون، الشيكات (3 أيام)، المصاريف المنتظرة، الرسائل، المطالبات بلا تحديث. خانة «بحث» في أعلاها تُبقي أسطر عميل أو بوليصة أو ترقيم أو شيك بعينه.
 - «المطالبات» ← «تسجيل مطالبة»: الحادث داخل مدة التغطية، ويُصرَّح به خلال **5 أيام** بحساب يوم الحادث (بعدها للمدير فقط بسبب). لا أثر مالي.
+  - عند التسوية اكتب في المطالبة «المبلغ المعوَّض» و«المستفيد» و«مرجع وسيلة التسوية» و«تاريخ التسوية» (لا يسبق التصريح) و«مبلغ الطعون»: منها يُكتب «سجل المطالبات والتسويات والطعون».
 - سجل التواصل و«واتساب» في ملف العميل: يفتح واتساب برسالة جاهزة، وأنت من يضغط «إرسال».
 - «الرسائل» و«طلبات التعديل»: الموظف يطلب عملية لا يملك صلاحيتها، فإن وافق المدير صار له إذن **لمرة واحدة ولمدة 24 ساعة** على ذلك السجل.
 
@@ -85,6 +86,11 @@
   - البوليصة المسدَّدة لا تظهر مرة أخرى. وإن سجّلتَ «حركة عكسية» للتحويل عادت بوالصه «غير مسدَّدة».
   - في صفحة البوليصة سطر «الدفع للشركة» لكل فترة، وفي «التقارير» تقرير «البوالص والدفع للشركات» (مسدَّدة / غير مسدَّدة).
 - «الرئيسية» و«التقارير» (PDF و Excel) و«سجل التدقيق».
+- **سجلّا ACAPS في «التقارير»** (يُطبعان PDF ويُنزَّلان Excel، وعناوينهما بالفرنسية كما في السجل الرسمي حين تكون لغة البرنامج الفرنسية):
+  - **«سجل عمليات الإنتاج»** (للمدير ومن يرى الخزنة والبنك): سطر لكل عملية. الإصدار «عقد جديد»، والتجديد «عقد مجدَّد»، وكل تغيير (بوليصة، مركبة، ترقيم، أسطول، نسخة بديلة) «ملحق». فيه القسط الإجمالي، و**تاريخ التحصيل** (يوم اكتمال الدفع، وفارغ ما بقي شيء)، ومرجع **الدفع للشركة** ومبلغه وتاريخه. اختر الشركة لتطبع سجلها.
+  - مبلغ الدفع للشركة هو الدفع كله، وقد يغطّي عدة بوالص.
+  - **عمود العمولة:** «محسوب» (القسط × نسبة نوع التأمين) أو «فارغ» لتكتبه بيدك. النسبة اختيارية: اكتبها في «إعدادات التأمين» في سطر كل نوع (مثل 12,5) ثم «حفظ». لا تُستعمل في غير هذا السجل.
+  - **«سجل المطالبات والتسويات والطعون»:** سطر لكل مطالبة، بتاريخ التسوية إن سُوّيت وإلا بتاريخ التصريح، مع المستفيد والتسوية (المرجع والمبلغ والتاريخ) والطعون والملاحظات.
 - «النسخ الاحتياطية»:
   - نسخة **كل ساعة** أثناء الدوام، ونسخة **يومية**، في المجلد الذي يرفعه Google Drive.
   - **نسخة USB** أول جمعة من الشهر: أدخل المفتاح في حاسوب الخادم واضغط «انسخ الآن إلى USB». إن لم تُنجز حتى يوم العمل التالي يتوقف البرنامج على كل الأجهزة حتى تُنجز أو يتخطاها المدير بسبب.
@@ -177,6 +183,7 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 ## 9. Suivi
 - « Rappels » : polices bientôt expirées (30 jours), échéances, impayés, chèques (3 jours), dépenses en attente, messages, sinistres sans mise à jour. Une case « Rechercher » en haut garde les lignes d'un client, d'une police, d'une immatriculation ou d'un chèque.
 - « Sinistres » ← « Déclarer un sinistre » : dans la période de garantie, déclaré sous **5 jours**, jour du sinistre compris (ensuite gérant seulement, avec un motif). Sans effet financier.
+  - Au règlement, saisissez dans le sinistre le « Montant indemnisé », le « Bénéficiaire », la « Réf. du moyen de règlement », la « Date du règlement » (pas avant la déclaration) et le « Montant des recours » : le « Registre des sinistres, règlements et recours » s'en sert.
 - Journal des contacts et « WhatsApp » dans la fiche client : ouvre WhatsApp avec un message prêt ; c'est vous qui cliquez « Envoyer ».
 - « Messages » et « Demandes de modification » : l'employé demande une opération qu'il n'a pas le droit de faire ; si le gérant accepte, il obtient une autorisation **unique valable 24 heures** sur ce dossier.
 
@@ -193,6 +200,11 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   - Une police réglée ne s'affiche plus. Après un « Mouvement inverse » du virement, ses polices redeviennent « Non réglée ».
   - Sur la page de la police, une colonne « Paiement à la compagnie » par période ; dans « Rapports », le rapport « Polices et paiements aux compagnies » (réglées / non réglées).
 - « Accueil », « Rapports » (PDF et Excel) et « Journal d'audit ».
+- **Les registres ACAPS dans « Rapports »** (PDF et Excel ; en français, les titres sont ceux du registre officiel) :
+  - **« Registre des actes de production »** (gérant et personnes qui voient le coffre et la banque) : une ligne par acte. L'émission est une « Affaire nouvelle », le renouvellement une « Affaire renouvelée », tout changement (police, véhicule, immatriculation, flotte, duplicata) un « Avenant ». Avec la prime totale, la **date d'encaissement** (jour où tout est payé, vide tant qu'il reste quelque chose) et la référence, le montant et la date du **versement à la compagnie**. Choisissez la compagnie pour imprimer son registre ;
+  - le montant du versement est celui du versement entier, qui peut couvrir plusieurs polices ;
+  - **colonne commission** : « Calculée » (prime × taux de la catégorie) ou « Vide », à remplir à la main. Le taux est facultatif : saisissez-le dans « Paramètres d'assurance » sur la ligne de chaque type (par exemple 12,5) puis « Enregistrer ». Il ne sert nulle part ailleurs ;
+  - **« Registre des sinistres, règlements et recours »** : une ligne par sinistre, à la date du règlement s'il est réglé, sinon à celle de la déclaration, avec le bénéficiaire, le règlement (référence, montant, date), les recours et les observations.
 - « Sauvegardes » :
   - une sauvegarde **chaque heure** pendant les horaires et une **quotidienne**, dans le dossier envoyé par Google Drive ;
   - **copie USB** le premier vendredi du mois : branchez la clé sur le serveur et cliquez « Copier sur la clé USB ». Si elle n'est pas faite au jour ouvré suivant, le programme s'arrête sur tous les postes jusqu'à la copie, ou jusqu'à ce que le gérant la passe avec un motif ;

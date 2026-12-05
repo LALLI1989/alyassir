@@ -65,6 +65,10 @@ export class ClaimsService {
       description: r.c.description,
       requestedCents: r.c.requestedCents,
       compensatedCents: r.c.compensatedCents,
+      beneficiary: r.c.beneficiary,
+      settlementReference: r.c.settlementReference,
+      settlementDate: r.c.settlementDate,
+      recourseCents: r.c.recourseCents,
       notes: r.c.notes,
       status: r.c.status,
       lateReason: r.c.lateReason,
@@ -187,12 +191,18 @@ export class ClaimsService {
           if (user.role !== "manager") throw new ApiException("CLAIM_REOPEN_MANAGER");
           if (!input.reason) throw new ApiException("REASON_REQUIRED");
         }
+        // The register (05/12/2026): a settlement cannot come before the declaration.
+        if (input.settlementDate && input.settlementDate < row.declaredOn) throw new ApiException("VALIDATION", { fields: { settlementDate: "settlement_before_declaration" } });
         const after = {
           claimNumber: input.claimNumber || null,
           place: input.place,
           description: input.description,
           requestedCents: input.requestedCents,
           compensatedCents: input.compensatedCents,
+          beneficiary: input.beneficiary,
+          settlementReference: input.settlementReference,
+          settlementDate: input.settlementDate,
+          recourseCents: input.recourseCents,
           notes: input.notes,
           status: input.status,
         };
@@ -201,7 +211,19 @@ export class ClaimsService {
           action: row.status === input.status ? "claim.update" : "claim.status",
           entityType: "claim",
           entityId: id,
-          before: { claimNumber: row.claimNumber, place: row.place, description: row.description, requestedCents: row.requestedCents, compensatedCents: row.compensatedCents, notes: row.notes, status: row.status },
+          before: {
+            claimNumber: row.claimNumber,
+            place: row.place,
+            description: row.description,
+            requestedCents: row.requestedCents,
+            compensatedCents: row.compensatedCents,
+            beneficiary: row.beneficiary,
+            settlementReference: row.settlementReference,
+            settlementDate: row.settlementDate,
+            recourseCents: row.recourseCents,
+            notes: row.notes,
+            status: row.status,
+          },
           after,
           reason: input.reason || null,
         });

@@ -3,8 +3,8 @@ import type { Server as HttpServer } from "node:http";
 import { Server, type Socket } from "socket.io";
 import type { ChangeSignal, ChangeTopic } from "@alyassir/shared";
 
-/** Returns the user id if the token and its session are valid, else null. */
-export type SocketAuthenticator = (token: string) => Promise<string | null>;
+/** Returns the user and session ids if the token and its session are valid, else null. */
+export type SocketAuthenticator = (token: string) => Promise<{ userId: string; sessionId: string } | null>;
 
 /**
  * Realtime "something changed" signals (SPEC 3.2, 4.10). The server never pushes data:
@@ -28,16 +28,17 @@ export class RealtimeService implements OnApplicationShutdown {
       const token = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
       if (typeof token !== "string") return next(new Error("UNAUTHENTICATED"));
       authenticate(token).then(
-        (userId) => {
-          if (!userId) return next(new Error("UNAUTHENTICATED"));
-          socket.data.userId = userId;
+        (found) => {
+          if (!found) return next(new Error("UNAUTHENTICATED"));
+          socket.data.userId = found.userId;
+          socket.data.sessionId = found.sessionId;
           next();
         },
         () => next(new Error("UNAUTHENTICATED")),
       );
     });
     this.io.on("connection", (socket: Socket) => {
-      void socket.join(`user:${String(socket.data.userId)}`);
+      void socket.join([`user:${String(socket.data.userId)}`, `session:${String(socket.data.sessionId)}`]);
     });
     this.logger.log("Realtime ready");
   }
@@ -50,6 +51,13 @@ export class RealtimeService implements OnApplicationShutdown {
     if (!this.io) return;
     const rooms = [...new Set(userIds)].map((id) => `user:${id}`);
     if (rooms.length) this.io.to(rooms).emit("changed", { topic } satisfies ChangeSignal);
+  }
+
+  /** Cuts the live connections of these sessions at once (the account signed in on another computer). */
+  disconnectSessions(sessionIds: Iterable<string>): void {
+    if (!this.io) return;
+    const rooms = [...new Set(sessionIds)].map((id) => `session:${id}`);
+    if (rooms.length) this.io.in(rooms).disconnectSockets(true);
   }
 
   /** Cuts a user's live connections at once (account disabled, password reset). */

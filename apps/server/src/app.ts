@@ -127,6 +127,6 @@ export async function createApp(config: ServerConfig): Promise<NestFastifyApplic
 
   const realtime = app.get(RealtimeService);
   const auth = app.get(AuthService);
-  realtime.attach(app.getHttpServer() as HttpServer, (token) => auth.socketUserId(token), config.testCorsOrigin);
+  realtime.attach(app.getHttpServer() as HttpServer, (token) => auth.socketSession(token), config.testCorsOrigin);
   return app;
 }

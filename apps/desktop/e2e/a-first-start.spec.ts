@@ -69,6 +69,12 @@ test("quick entry of a policy of 01/05/2026, saved with Ctrl+Enter", async ({ pa
   await expect(page.getByLabel(ar.policies.pickClient)).toHaveValue("");
 });
 
+/** The page's own session: one account, one computer (05/12/2026), so a second sign-in would end it. */
+async function pageAuth(page: Page, headers: Record<string, string>): Promise<Record<string, string>> {
+  const access = await page.evaluate(() => (JSON.parse(localStorage.getItem("alyassir.webSession") ?? "{}") as { access?: string }).access ?? "");
+  return { ...headers, authorization: `Bearer ${access}` };
+}
+
 test("Phase 8B: a day below zero shows at once in the yellow bar, until the opening balance is set", async ({ page, request }) => {
   const headers = { "x-alyassir-client-version": "0.1.0", "x-alyassir-as-of": "2026-05-02" };
   const login = await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers });
@@ -85,7 +91,7 @@ test("Phase 8B: a day below zero shows at once in the yellow bar, until the open
   await warning.click();
   await expect(page.getByTestId("negative-days")).toContainText("02/05/2026");
   // The real opening balance of the drawer was 500 MAD: no more negative day.
-  expect((await request.put(`${API}/api/historical/opening`, { headers: auth, data: { drawerCents: 50_000, safeCents: 0, bankCents: 0 } })).ok()).toBe(true);
+  expect((await request.put(`${API}/api/historical/opening`, { headers: await pageAuth(page, headers), data: { drawerCents: 50_000, safeCents: 0, bankCents: 0 } })).ok()).toBe(true);
   // The screens hear about it (realtime) and the warning goes away.
   await expect(page.getByTestId("negative-warning")).toHaveCount(0);
   await expect(page.getByText(ar.historical.noNegative)).toBeVisible();
@@ -111,10 +117,10 @@ test("all old entries are done: checklist, password and sentence, then live work
   await expect(page.getByText(ar.messages.events.historical_finished.policies)).toBeVisible();
   // Nothing else unread for the manager (the later tests count the employee's message).
   const headers = { "x-alyassir-client-version": "0.1.0" };
-  const token = (await (await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers })).json()).accessToken as string;
+  const own = await pageAuth(page, headers);
   await expect
     .poll(async () => {
-      const threads = (await (await request.get(`${API}/api/messages/threads`, { headers: { ...headers, authorization: `Bearer ${token}` } })).json()) as { subject: string; unread: number }[];
+      const threads = (await (await request.get(`${API}/api/messages/threads`, { headers: own })).json()) as { subject: string; unread: number }[];
       return threads.filter((x) => x.unread > 0).map((x) => x.subject);
     })
     .toEqual([]);

@@ -217,5 +217,5 @@ jobs:
           cp "$exe" Alyassir-Setup.exe
           tag="v0.1.0-${GITHUB_SHA::7}"
           gh release create "$tag" Alyassir-Setup.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "Alyassir ${tag}" \
+            --title "Wakalati ${tag}" \
             --notes "المثبّت الكامل (الخادم وحواسيب المستخدمين والتحديث والاستعادة). Installateur complet (serveur, postes, mise à jour, restauration). Commit ${GITHUB_SHA::7}."

@@ -1,8 +1,9 @@
 import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChangeTopic, MeDto, PermissionCode } from "@alyassir/shared";
-import { adapter, lastUserInput, noteUserInput, type LinkState, type LoginResult, type RequestOptions } from "../adapters";
+import { adapter, lastUserInput, noteUserInput, SIGNED_OUT, type LinkState, type LoginResult, type RequestOptions } from "../adapters";
 import i18n from "./i18n";
+import { isExtraWindow } from "./windows";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -77,6 +78,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => applyUserLanguage(me), [me]);
 
+  // An extra window (05/12/2026) takes the session of the program; without one it closes.
+  useEffect(() => {
+    if (!isExtraWindow) return;
+    let alive = true;
+    void adapter.resume().then((found) => {
+      if (!alive) return;
+      if (found) setInitial(found);
+      else void adapter.closeWindow();
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   // Keyboard and mouse use is what keeps a session alive (not background refreshes).
   useEffect(() => {
     const events = ["keydown", "mousedown", "wheel", "touchstart"] as const;
@@ -94,8 +109,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (state === "connected") void client.invalidateQueries();
     });
     const stopEnded = adapter.onSessionEnded((code) => {
+      // Extra windows close with the session; the first window shows the sign-in screen.
+      if (isExtraWindow) {
+        void adapter.closeWindow();
+        return;
+      }
       setInitial(null);
-      setEndedCode(code);
+      // A sign-out from another window is no error; this window's own sign-out sets its message itself.
+      if (code !== SIGNED_OUT) setEndedCode(code);
       client.clear();
     });
     return () => {

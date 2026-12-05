@@ -114,7 +114,10 @@ export function Login() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4">
       <div className="flex w-full max-w-sm items-center justify-between">
-        <span className="font-bold">{t("app.short")}</span>
+        <span className="flex items-center gap-2 font-bold">
+          <img src="/logo.png" alt="" className="size-8" />
+          {t("app.short")}
+        </span>
         <Button variant="link" size="sm" onClick={() => void i18n.changeLanguage(i18n.language === "ar" ? "fr" : "ar")}>
           {t("app.switchLanguage")}
         </Button>
@@ -130,7 +133,9 @@ export function Login() {
           ) : (
           <form onSubmit={submit} className="grid gap-4">
             {endedCode && !error && (
-              <Alert variant="warning">{endedCode === "SESSION_EXPIRED" ? t("login.idleEnded") : t("login.sessionEnded")}</Alert>
+              <Alert variant="warning" data-testid="session-ended">
+                {endedCode === "SESSION_EXPIRED" ? t("login.idleEnded") : endedCode === "SIGNED_IN_ELSEWHERE" ? t("login.signedInElsewhere") : t("login.sessionEnded")}
+              </Alert>
             )}
             <Field id="username" label={t("login.username")}>
               <Input id="username" dir="ltr" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />

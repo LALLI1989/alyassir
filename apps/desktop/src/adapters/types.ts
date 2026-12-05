@@ -57,21 +57,50 @@ export interface Adapter {
   /** Saves a report file (Excel); returns where it was saved (desktop: the Downloads folder). */
   saveFile(fileName: string, dataBase64: string): Promise<string | null>;
 
+  /** 05/12/2026: another window of the program on this page (see lib/windows.tsx), sharing this session. */
+  openWindow(view: string): Promise<void>;
+  /** Closes this window (an extra window, when the session ends). */
+  closeWindow(): Promise<void>;
+  /** The session already open in this program, for an extra window; null when there is none. */
+  resume(): Promise<LoginResult | null>;
+
   onChange(listener: (topic: ChangeTopic) => void): () => void;
   onLink(listener: (state: LinkState) => void): () => void;
+  /** The session ended: its code, or SIGNED_OUT when a window of this program signed out. */
   onSessionEnded(listener: (code: string) => void): () => void;
 }
 
-/** Recent keyboard or mouse use: only that keeps a session alive on the server. */
+/** Code of a sign-out done in another window of this program (not an error). */
+export const SIGNED_OUT = "SIGNED_OUT";
+
+/**
+ * Recent keyboard or mouse use: only that keeps a session alive on the server. Shared by all the
+ * windows of the program (same storage), so working in one window keeps the others signed in.
+ */
+const INPUT_KEY = "alyassir.lastInput";
 let lastInput = Date.now();
+let lastShared = 0;
 export function noteUserInput(): void {
   lastInput = Date.now();
+  if (lastInput - lastShared < 5_000) return;
+  lastShared = lastInput;
+  try {
+    localStorage.setItem(INPUT_KEY, String(lastInput));
+  } catch {
+    // This window still counts its own use.
+  }
 }
 export function userIsActive(): boolean {
   return Date.now() - lastInput < 60_000;
 }
 export function lastUserInput(): number {
-  return lastInput;
+  let shared = 0;
+  try {
+    shared = Number(localStorage.getItem(INPUT_KEY)) || 0;
+  } catch {
+    shared = 0;
+  }
+  return Math.max(lastInput, shared);
 }
 
 export function asClientError(error: unknown): ClientError {

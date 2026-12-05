@@ -35,6 +35,7 @@ import { MODULES, type AgencySettingsDto, type Module, type PermissionCode } fro
 import { Alert, Badge, Button, cn } from "@alyassir/ui";
 import { DrawerBadge } from "../components/drawer";
 import { api, useSession } from "../lib/session";
+import { OpenInWindowMenu, openAttr, viewFromLocation } from "../lib/windows";
 import { Account } from "./Account";
 import { Audit } from "./Audit";
 import { ClientFile } from "./ClientFile";
@@ -159,7 +160,8 @@ function ComingSoon({ title }: { title: string }) {
 export function Shell() {
   const { t, i18n } = useTranslation();
   const { me, isManager, signOut, link, can } = useSession();
-  const [page, setPage] = useState<Page>({ kind: "home" });
+  // An extra window opens on the page it was asked for (05/12/2026).
+  const [page, setPage] = useState<Page>(() => viewFromLocation() ?? { kind: "home" });
   const [dark, toggleTheme] = useTheme();
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("GET", "/api/messages/unread-count") }).data?.count ?? 0;
   const reminders = useReminders().data?.total ?? 0;
@@ -276,37 +278,37 @@ export function Shell() {
           <span className="font-bold leading-tight">{agencyName}</span>
         </div>
         <nav className="grid gap-1" aria-label={t("shell.sectionWork")}>
-          <NavItem active={is("home")} icon={<HomeIcon />} label={t("shell.home")} onClick={() => setPage({ kind: "home" })} />
+          <NavItem active={is("home")} icon={<HomeIcon />} label={t("shell.home")} page={{ kind: "home" }} onClick={() => setPage({ kind: "home" })} />
           {isManager && historical?.mode === "open" && (
-            <NavItem active={is("quickEntry")} icon={<Zap />} label={t("shell.quickEntry")} onClick={() => setPage({ kind: "quickEntry" })} />
+            <NavItem active={is("quickEntry")} icon={<Zap />} label={t("shell.quickEntry")} page={{ kind: "quickEntry" }} onClick={() => setPage({ kind: "quickEntry" })} />
           )}
-          <NavItem active={is("reminders")} icon={<BellRing />} label={t("shell.reminders")} badge={reminders} onClick={() => setPage({ kind: "reminders" })} />
-          <NavItem active={is("messages")} icon={<Mail />} label={t("shell.messages")} badge={unread} onClick={() => setPage({ kind: "messages" })} />
-          <NavItem active={is("editRequests")} icon={<ClipboardList />} label={t("shell.editRequests")} onClick={() => setPage({ kind: "editRequests" })} />
+          <NavItem active={is("reminders")} icon={<BellRing />} label={t("shell.reminders")} badge={reminders} page={{ kind: "reminders" }} onClick={() => setPage({ kind: "reminders" })} />
+          <NavItem active={is("messages")} icon={<Mail />} label={t("shell.messages")} badge={unread} page={{ kind: "messages" }} onClick={() => setPage({ kind: "messages" })} />
+          <NavItem active={is("editRequests")} icon={<ClipboardList />} label={t("shell.editRequests")} page={{ kind: "editRequests" }} onClick={() => setPage({ kind: "editRequests" })} />
           {visibleModules.map((m) => {
             const built = BUILT[m];
             return built ? (
-              <NavItem key={m} active={built.pages.includes(page.kind)} icon={built.icon} label={t(`modules.${m}`)} onClick={() => setPage(built.page)} />
+              <NavItem key={m} active={built.pages.includes(page.kind)} icon={built.icon} label={t(`modules.${m}`)} page={built.page} onClick={() => setPage(built.page)} />
             ) : (
               <NavItem key={m} active={is("module", m)} icon={<span className="size-4" />} label={t(`modules.${m}`)} disabled onClick={() => setPage({ kind: "module", module: m })} />
             );
           })}
-          {me.canSeeSafeAndBank && <NavItem active={is("accounts") || is("remittance")} icon={<Landmark />} label={t("shell.accounts")} onClick={() => setPage({ kind: "accounts" })} />}
+          {me.canSeeSafeAndBank && <NavItem active={is("accounts") || is("remittance")} icon={<Landmark />} label={t("shell.accounts")} page={{ kind: "accounts" }} onClick={() => setPage({ kind: "accounts" })} />}
         </nav>
         {isManager && (
           <nav className="grid gap-1" aria-label={t("shell.sectionManage")}>
             <p className="px-3 text-xs font-semibold text-muted-foreground">{t("shell.sectionManage")}</p>
-            <NavItem active={is("users")} icon={<UsersIcon />} label={t("shell.users")} onClick={() => setPage({ kind: "users" })} />
-            <NavItem active={is("insurance")} icon={<ShieldCheck />} label={t("shell.insurance")} onClick={() => setPage({ kind: "insurance" })} />
-            <NavItem active={is("audit")} icon={<ScrollText />} label={t("shell.audit")} onClick={() => setPage({ kind: "audit" })} />
-            <NavItem active={is("backups")} icon={<DatabaseBackup />} label={t("shell.backups")} onClick={() => setPage({ kind: "backups" })} />
-            <NavItem active={is("historical")} icon={<HistoryIcon />} label={t("shell.historical")} onClick={() => setPage({ kind: "historical" })} />
-            <NavItem active={is("settings")} icon={<SettingsIcon />} label={t("shell.settings")} onClick={() => setPage({ kind: "settings" })} />
+            <NavItem active={is("users")} icon={<UsersIcon />} label={t("shell.users")} page={{ kind: "users" }} onClick={() => setPage({ kind: "users" })} />
+            <NavItem active={is("insurance")} icon={<ShieldCheck />} label={t("shell.insurance")} page={{ kind: "insurance" }} onClick={() => setPage({ kind: "insurance" })} />
+            <NavItem active={is("audit")} icon={<ScrollText />} label={t("shell.audit")} page={{ kind: "audit" }} onClick={() => setPage({ kind: "audit" })} />
+            <NavItem active={is("backups")} icon={<DatabaseBackup />} label={t("shell.backups")} page={{ kind: "backups" }} onClick={() => setPage({ kind: "backups" })} />
+            <NavItem active={is("historical")} icon={<HistoryIcon />} label={t("shell.historical")} page={{ kind: "historical" }} onClick={() => setPage({ kind: "historical" })} />
+            <NavItem active={is("settings")} icon={<SettingsIcon />} label={t("shell.settings")} page={{ kind: "settings" }} onClick={() => setPage({ kind: "settings" })} />
           </nav>
         )}
         <nav className="mt-auto grid gap-1" aria-label={t("shell.sectionMe")}>
-          <NavItem active={is("account")} icon={<UserCog />} label={t("shell.account")} onClick={() => setPage({ kind: "account" })} />
-          <NavItem active={is("server")} icon={<Server />} label={t("shell.server")} onClick={() => setPage({ kind: "server" })} />
+          <NavItem active={is("account")} icon={<UserCog />} label={t("shell.account")} page={{ kind: "account" }} onClick={() => setPage({ kind: "account" })} />
+          <NavItem active={is("server")} icon={<Server />} label={t("shell.server")} page={{ kind: "server" }} onClick={() => setPage({ kind: "server" })} />
         </nav>
       </aside>
 

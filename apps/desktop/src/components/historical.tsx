@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENCY_FIRST_DAY, type HistoricalChecklistDto, type HistoricalStateDto } from "@alyassir/shared";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@alyassir/ui";
@@ -34,6 +34,17 @@ export function useOperationDay(state: HistoricalStateDto | undefined): [string 
   const active = isManager && state?.mode === "open";
   const value = active ? day : null;
   if (currentOperationDay() !== value) setOperationDay(value);
+  // Another window of the program changed the date (05/12/2026): all the windows work on the same day.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== DAY_KEY || !event.newValue) return;
+      setDay(event.newValue);
+      if (currentOperationDay() !== null) setOperationDay(event.newValue);
+      void client.invalidateQueries();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [client]);
   const change = (next: string) => {
     if (!next || next < AGENCY_FIRST_DAY || (state && next > state.today)) return;
     setDay(next);

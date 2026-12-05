@@ -8,10 +8,11 @@ import { Money, formatDay } from "../components/insurance";
 import { formatDateTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
 import type { Page } from "./Shell";
+import { openAttr } from "../lib/windows";
 
 type PeriodKind = DashboardDto["period"]["kind"];
 
-function Tile({ value, label, hint, onClick, testId }: { value: ReactNode; label: string; hint?: string; onClick?: () => void; testId?: string }) {
+function Tile({ value, label, hint, onClick, testId, ...open }: { value: ReactNode; label: string; hint?: string; onClick?: () => void; testId?: string; "data-open-page"?: string }) {
   const body = (
     <Card className={onClick ? "h-full transition-colors hover:bg-accent" : "h-full"} data-testid={testId}>
       <CardHeader>
@@ -22,7 +23,7 @@ function Tile({ value, label, hint, onClick, testId }: { value: ReactNode; label
     </Card>
   );
   return onClick ? (
-    <button type="button" className="text-start" onClick={onClick}>
+    <button type="button" className="text-start" onClick={onClick} {...open}>
       {body}
     </button>
   ) : (
@@ -63,35 +64,35 @@ export function Home({ onOpen }: { onOpen: (page: Page) => void }) {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile value={dash?.reminders ?? 0} label={t("dashboard.reminders")} onClick={() => onOpen({ kind: "reminders" })} testId="dash-reminders" />
-        <Tile value={unread} label={t("home.unreadMessages")} onClick={() => onOpen({ kind: "messages" })} />
-        {isManager && <Tile value={pending} label={t("home.pendingRequests")} onClick={() => onOpen({ kind: "editRequests" })} />}
-        {dash?.clients !== null && dash?.clients !== undefined && <Tile value={dash.clients} label={t("dashboard.clients")} onClick={() => onOpen({ kind: "clients" })} testId="dash-clients" />}
+        <Tile value={dash?.reminders ?? 0} label={t("dashboard.reminders")} onClick={() => onOpen({ kind: "reminders" })} {...openAttr({ kind: "reminders" })} testId="dash-reminders" />
+        <Tile value={unread} label={t("home.unreadMessages")} onClick={() => onOpen({ kind: "messages" })} {...openAttr({ kind: "messages" })} />
+        {isManager && <Tile value={pending} label={t("home.pendingRequests")} onClick={() => onOpen({ kind: "editRequests" })} {...openAttr({ kind: "editRequests" })} />}
+        {dash?.clients !== null && dash?.clients !== undefined && <Tile value={dash.clients} label={t("dashboard.clients")} onClick={() => onOpen({ kind: "clients" })} {...openAttr({ kind: "clients" })} testId="dash-clients" />}
         {dash?.policies && (
           <>
-            <Tile value={dash.policies.active} label={t("dashboard.activePolicies")} onClick={() => onOpen({ kind: "policies" })} testId="dash-active" />
-            <Tile value={dash.policies.endingSoon} label={t("dashboard.endingSoon")} onClick={() => onOpen({ kind: "reminders" })} testId="dash-ending" />
-            <Tile value={dash.policies.expired} label={t("dashboard.expiredPolicies")} onClick={() => onOpen({ kind: "policies" })} />
+            <Tile value={dash.policies.active} label={t("dashboard.activePolicies")} onClick={() => onOpen({ kind: "policies" })} {...openAttr({ kind: "policies" })} testId="dash-active" />
+            <Tile value={dash.policies.endingSoon} label={t("dashboard.endingSoon")} onClick={() => onOpen({ kind: "reminders" })} {...openAttr({ kind: "reminders" })} testId="dash-ending" />
+            <Tile value={dash.policies.expired} label={t("dashboard.expiredPolicies")} onClick={() => onOpen({ kind: "policies" })} {...openAttr({ kind: "policies" })} />
           </>
         )}
         {dash?.money && (
           <>
             <Tile value={<Money cents={dash.money.paymentsCents} />} label={t("dashboard.payments")} hint={t("dashboard.paymentsCount", { count: dash.money.paymentsCount })} testId="dash-payments" />
-            <Tile value={<Money cents={dash.money.remainingCents} />} label={t("dashboard.remaining")} onClick={() => onOpen({ kind: "debts" })} testId="dash-remaining" />
+            <Tile value={<Money cents={dash.money.remainingCents} />} label={t("dashboard.remaining")} onClick={() => onOpen({ kind: "debts" })} {...openAttr({ kind: "debts" })} testId="dash-remaining" />
             <Tile value={<Money cents={dash.money.expensesCents} />} label={t("dashboard.expenses")} testId="dash-expenses" />
             <Tile value={<Money cents={dash.money.inCollectionCents} />} label={t("dashboard.inCollection")} hint={t("dashboard.paymentsCount", { count: dash.money.inCollectionCount })} />
           </>
         )}
         {dash?.balances?.drawer !== null && dash?.balances?.drawer !== undefined && <Tile value={<Money cents={dash.balances.drawer} />} label={t("finance.accounts.drawer")} testId="dash-drawer" />}
-        {dash?.balances?.safe !== null && dash?.balances?.safe !== undefined && <Tile value={<Money cents={dash.balances.safe} />} label={t("finance.accounts.safe")} onClick={() => onOpen({ kind: "accounts" })} />}
-        {dash?.balances?.bank !== null && dash?.balances?.bank !== undefined && <Tile value={<Money cents={dash.balances.bank} />} label={t("finance.accounts.bank")} onClick={() => onOpen({ kind: "accounts" })} />}
-        {dash?.openClaims !== null && dash?.openClaims !== undefined && <Tile value={dash.openClaims} label={t("dashboard.openClaims")} onClick={() => onOpen({ kind: "claims" })} />}
+        {dash?.balances?.safe !== null && dash?.balances?.safe !== undefined && <Tile value={<Money cents={dash.balances.safe} />} label={t("finance.accounts.safe")} onClick={() => onOpen({ kind: "accounts" })} {...openAttr({ kind: "accounts" })} />}
+        {dash?.balances?.bank !== null && dash?.balances?.bank !== undefined && <Tile value={<Money cents={dash.balances.bank} />} label={t("finance.accounts.bank")} onClick={() => onOpen({ kind: "accounts" })} {...openAttr({ kind: "accounts" })} />}
+        {dash?.openClaims !== null && dash?.openClaims !== undefined && <Tile value={dash.openClaims} label={t("dashboard.openClaims")} onClick={() => onOpen({ kind: "claims" })} {...openAttr({ kind: "claims" })} />}
         {dash?.backup?.enabled && (
           <Tile
             value={<span className={dash.backup.late || dash.backup.drive.running === false ? "text-destructive" : undefined}>{dash.backup.lastOkAt ? formatDateTime(dash.backup.lastOkAt) : t("dashboard.backupNever")}</span>}
             label={t("dashboard.backup")}
             hint={dash.backup.drive.running === false ? t("dashboard.driveNotRunning") : dash.backup.late ? t("dashboard.backupLate") : undefined}
-            onClick={() => onOpen({ kind: "backups" })}
+            onClick={() => onOpen({ kind: "backups" })} {...openAttr({ kind: "backups" })}
             testId="dash-backup"
           />
         )}

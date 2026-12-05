@@ -54,6 +54,18 @@ export const tauriAdapter: Adapter = {
     await invoke("open_whatsapp", { url });
   },
   saveFile: (fileName: string, dataBase64: string) => invoke<string>("save_download", { fileName, data: Array.from(base64Bytes(dataBase64)) }),
+  openWindow: async (view: string) => {
+    await invoke("open_window", { view });
+  },
+  closeWindow: async () => {
+    await invoke("close_window");
+  },
+  // The tokens are kept once in Rust for all the windows: a new window only asks who is signed in.
+  async resume() {
+    if (!(await invoke<boolean>("has_session"))) return null;
+    const [me, health] = await Promise.all([this.request<LoginResult["me"]>("GET", "/api/me"), this.check()]);
+    return { me, serverVersion: health.version, accessTokenExpiresIn: 0 };
+  },
 
   onChange: (listener) => subscribe<{ topic: ChangeTopic }>("alyassir://changed", (p) => listener(p.topic)),
   onLink: (listener) => subscribe<{ state: LinkState }>("alyassir://link", (p) => listener(p.state)),

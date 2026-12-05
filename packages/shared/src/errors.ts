@@ -132,6 +132,8 @@ export const ERROR_CODES = [
   "VEHICLE_HAS_POLICIES",
   "PAYMENT_NOT_CORRECTABLE",
   "INSTALMENT_TOTAL_MISMATCH",
+  // 05/12/2026: one account, one computer; signing in on another computer ends this session.
+  "SIGNED_IN_ELSEWHERE",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

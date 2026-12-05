@@ -31,6 +31,7 @@ import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatMonth, previousMonth } from "../lib/format";
 import { api, useSession } from "../lib/session";
 import type { Page } from "./Shell";
+import { openAttr } from "../lib/windows";
 
 interface Paid {
   insurer: string;
@@ -89,7 +90,7 @@ export function Remittance({ onOpen }: { onOpen: (page: Page) => void }) {
       <PageHeader
         title={t("remittancePage.title")}
         intro={t("remittancePage.intro")}
-        actions={<Button variant="outline" onClick={() => onOpen({ kind: "accounts" })}>{t("remittancePage.back")}</Button>}
+        actions={<Button variant="outline" onClick={() => onOpen({ kind: "accounts" })} {...openAttr({ kind: "accounts" })}>{t("remittancePage.back")}</Button>}
       />
       <Card>
         <CardContent className="grid gap-4 pt-5">

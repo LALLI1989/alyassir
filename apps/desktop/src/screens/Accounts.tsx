@@ -37,6 +37,7 @@ import { formatMonth, formatTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
 import { ListSettings, useListName } from "./Expenses";
 import type { Page } from "./Shell";
+import { openAttr } from "../lib/windows";
 
 type Action = "transfer" | "withdrawal" | { reverse: MovementDto };
 
@@ -65,7 +66,7 @@ export function Accounts({ onOpen }: { onOpen: (page: Page) => void }) {
         actions={
           <div className="flex flex-wrap gap-2">
             {can("sup.transfers") && <Button onClick={() => setAction("transfer")}>{t("cash.transfer")}</Button>}
-            {can("sup.insurer_payments_withdrawals") && <Button variant="outline" onClick={() => onOpen({ kind: "remittance" })}>{t("cash.payInsurer")}</Button>}
+            {can("sup.insurer_payments_withdrawals") && <Button variant="outline" onClick={() => onOpen({ kind: "remittance" })} {...openAttr({ kind: "remittance" })}>{t("cash.payInsurer")}</Button>}
             {can("sup.insurer_payments_withdrawals") && <Button variant="outline" onClick={() => setAction("withdrawal")}>{t("cash.withdraw")}</Button>}
           </div>
         }

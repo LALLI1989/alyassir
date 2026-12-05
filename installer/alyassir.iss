@@ -15,9 +15,10 @@
 
 [Setup]
 AppId={{6C7E2B0F-3B7A-4E5B-9C0D-8A1F4E2D9B31}
-AppName=Alyassir
+; 05/12/2026: the program is called «وكالتي» (Wakalati); folders, files and services keep the old name.
+AppName={cm:AppTitle}
 AppVersion={#AppVersion}
-AppPublisher=Alyassir
+AppPublisher=Wakalati
 DefaultDirName={autopf}\Alyassir
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -35,13 +36,16 @@ SetupLogging=yes
 ShowLanguageDialog=yes
 LanguageDetectionMethod=uilanguage
 UninstallDisplayIcon={app}\desktop\Alyassir.exe
-UninstallDisplayName=Alyassir
+UninstallDisplayName={cm:AppTitle}
+SetupIconFile=..\apps\desktop\src-tauri\icons\icon.ico
 
 [Languages]
 Name: "ar"; MessagesFile: "languages\Arabic.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
 [CustomMessages]
+ar.AppTitle=وكالتي
+fr.AppTitle=Wakalati
 ar.ModeTitle=نوع هذا الحاسوب
 ar.ModeDesc=هل هذا حاسوب خادم أم حاسوب مستخدم؟
 ar.ModeSub=اختر «حاسوب خادم» لجهاز واحد فقط في الوكالة. هو الذي يحفظ البيانات ويجب أن يبقى مشغّلًا طوال الدوام.
@@ -78,12 +82,12 @@ ar.DoneLocal=على هذا الحاسوب (الخادم نفسه):
 ar.DoneAddress=على الحواسيب الأخرى (الأول باسم الحاسوب وهو المستحسن لأنه لا يتغير، أما الأرقام فقد تتغير إذا غيّرها الراوتر):
 ar.DoneFingerprint=بصمة الخادم (قارنها على كل حاسوب مستخدم):
 ar.DoneRecovery=رمز استعادة حساب المدير (اطبعه الآن واحفظه مع أوراق الوكالة؛ لا يظهر مرة أخرى):
-ar.ResetShortcut=اليسير - إعادة تعيين كلمة مرور المدير
+ar.ResetShortcut=وكالتي - إعادة تعيين كلمة مرور المدير
 ar.FailTitle=تعذّر إعداد الخادم
 ar.FailDesc=تم التراجع عن كل التغييرات ولم يتغير شيء في هذا الحاسوب.
 ar.FailCode=رمز الخطأ للدعم: %1 (الخطوة: %2)
 ar.FailLog=ملف السجل: %1
-ar.Err_E_ALREADY_INSTALLED=خادم اليسير مثبّت مسبقًا على هذا الحاسوب.
+ar.Err_E_ALREADY_INSTALLED=خادم وكالتي مثبّت مسبقًا على هذا الحاسوب.
 ar.Err_E_DATA_EXISTS=مجلد البيانات يحتوي مسبقًا على قاعدة بيانات. لم نلمسها حفاظًا على بياناتك. اختر مجلدًا آخر أو اتصل بالدعم.
 ar.Err_E_API_PORT_IN_USE=المنفذ المختار أصبح مستعملًا من برنامج آخر. أعد التثبيت واختر منفذًا آخر.
 ar.Err_E_PG_PORT_IN_USE=المنفذ 5433 الخاص بقاعدة البيانات مستعمل من برنامج آخر على هذا الحاسوب.
@@ -109,7 +113,7 @@ ar.Updating=جارٍ تحديث الخادم: نسخة احتياطية، ثم �
 ar.UpdateDoneTitle=اكتمل تحديث الخادم
 ar.UpdateFailTitle=تعذّر تحديث الخادم
 ar.UpdateFailDesc=البيانات سليمة: أعيدت قاعدة البيانات كما كانت قبل التحديث. أعد تثبيت الإصدار السابق أو اتصل بالدعم.
-ar.StopFailed=تعذّر إيقاف خدمات اليسير لتحديثها. أعد تشغيل الحاسوب ثم أعد المحاولة.
+ar.StopFailed=تعذّر إيقاف خدمات وكالتي لتحديثها. أعد تشغيل الحاسوب ثم أعد المحاولة.
 ar.Err_E_BOOTSTRAP_USERNAME=اسم مستخدم المدير غير صحيح.
 ar.Err_E_BOOTSTRAP_PASSWORD=كلمة مرور المدير قصيرة.
 ar.Err_E_BOOTSTRAP_BACKUP_DIR=مجلد النسخ الاحتياطي غير موجود.
@@ -152,12 +156,12 @@ fr.DoneLocal=Sur cet ordinateur (le serveur lui-même) :
 fr.DoneAddress=Sur les autres postes (la première, au nom de l'ordinateur, est conseillée car elle ne change pas ; les numéros peuvent changer si la box les modifie) :
 fr.DoneFingerprint=Empreinte du serveur (à comparer sur chaque poste) :
 fr.DoneRecovery=Code de récupération du compte gérant (imprimez-le maintenant et gardez-le avec les papiers de l'agence ; il ne sera plus affiché) :
-fr.ResetShortcut=Alyassir - réinitialiser le mot de passe du gérant
+fr.ResetShortcut=Wakalati - réinitialiser le mot de passe du gérant
 fr.FailTitle=La configuration du serveur a échoué
 fr.FailDesc=Toutes les modifications ont été annulées ; rien n'a changé sur cet ordinateur.
 fr.FailCode=Code d'erreur pour le support : %1 (étape : %2)
 fr.FailLog=Fichier journal : %1
-fr.Err_E_ALREADY_INSTALLED=Le serveur Alyassir est déjà installé sur cet ordinateur.
+fr.Err_E_ALREADY_INSTALLED=Le serveur Wakalati est déjà installé sur cet ordinateur.
 fr.Err_E_DATA_EXISTS=Le dossier de données contient déjà une base de données. Elle n'a pas été modifiée pour protéger vos données. Choisissez un autre dossier ou contactez le support.
 fr.Err_E_API_PORT_IN_USE=Le port choisi est maintenant utilisé par un autre programme. Relancez l'installation et choisissez un autre port.
 fr.Err_E_PG_PORT_IN_USE=Le port 5433 de la base de données est utilisé par un autre programme sur cet ordinateur.
@@ -183,7 +187,7 @@ fr.Updating=Mise à jour du serveur : sauvegarde, puis mise à jour de la base d
 fr.UpdateDoneTitle=Serveur mis à jour
 fr.UpdateFailTitle=La mise à jour du serveur a échoué
 fr.UpdateFailDesc=Les données sont intactes : la base de données a été remise dans son état d'avant la mise à jour. Réinstallez la version précédente ou contactez le support.
-fr.StopFailed=Impossible d'arrêter les services Alyassir pour la mise à jour. Redémarrez l'ordinateur puis réessayez.
+fr.StopFailed=Impossible d'arrêter les services Wakalati pour la mise à jour. Redémarrez l'ordinateur puis réessayez.
 fr.Err_E_BOOTSTRAP_USERNAME=Nom d'utilisateur du gérant incorrect.
 fr.Err_E_BOOTSTRAP_PASSWORD=Mot de passe du gérant trop court.
 fr.Err_E_BOOTSTRAP_BACKUP_DIR=Le dossier de sauvegarde n'existe pas.
@@ -201,14 +205,21 @@ Source: "{#StageDir}\server\*"; DestDir: "{app}\server"; Flags: ignoreversion re
 Source: "{#StageDir}\pgsql\*"; DestDir: "{app}\pgsql"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsServerMode
 Source: "{#StageDir}\service\WinSW-x64.exe"; DestDir: "{app}\service"; Flags: ignoreversion; Check: IsServerMode
 
+[InstallDelete]
+; 05/12/2026: the shortcuts of the old name go when updating (the new ones carry «وكالتي»).
+Type: files; Name: "{autoprograms}\Alyassir.lnk"
+Type: files; Name: "{autodesktop}\Alyassir.lnk"
+Type: files; Name: "{autoprograms}\اليسير - إعادة تعيين كلمة مرور المدير.lnk"
+Type: files; Name: "{autoprograms}\Alyassir - réinitialiser le mot de passe du gérant.lnk"
+
 [Icons]
-Name: "{autoprograms}\Alyassir"; Filename: "{app}\desktop\Alyassir.exe"
-Name: "{autodesktop}\Alyassir"; Filename: "{app}\desktop\Alyassir.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{cm:AppTitle}"; Filename: "{app}\desktop\Alyassir.exe"
+Name: "{autodesktop}\{cm:AppTitle}"; Filename: "{app}\desktop\Alyassir.exe"; Tasks: desktopicon
 ; Phase 8A: new password for the manager, on the server computer only (asks for administrator rights).
 Name: "{autoprograms}\{cm:ResetShortcut}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\server\tools\reset-manager.ps1"""; IconFilename: "{app}\desktop\Alyassir.exe"; Check: IsServerMode
 
 [Run]
-Filename: "{app}\desktop\Alyassir.exe"; Description: "{cm:LaunchProgram,Alyassir}"; Flags: nowait postinstall skipifsilent; Check: not ProvisionFailedCheck
+Filename: "{app}\desktop\Alyassir.exe"; Description: "{cm:LaunchProgram,{cm:AppTitle}}"; Flags: nowait postinstall skipifsilent; Check: not ProvisionFailedCheck
 
 [UninstallRun]
 ; Removes the Windows services and the firewall rule. The data folder is always kept.
@@ -393,7 +404,7 @@ begin
 
   RestorePage := CreateInputFilePage(DataPage.ID, CustomMessage('RestoreTitle'), CustomMessage('RestoreDesc'),
     CustomMessage('RestoreSub'));
-  RestorePage.Add(CustomMessage('RestoreFile'), 'Alyassir (*.dump)|*.dump', '.dump');
+  RestorePage.Add(CustomMessage('RestoreFile'), CustomMessage('AppTitle') + ' (*.dump)|*.dump', '.dump');
   RestorePage.Values[0] := ExpandConstant('{param:BACKUPFILE|}');
 
   ResultPage := CreateOutputMsgMemoPage(wpInstalling, CustomMessage('DoneTitle'), CustomMessage('DoneDesc'),

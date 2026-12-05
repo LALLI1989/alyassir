@@ -1,4 +1,4 @@
-# دليل الاستعمال — اليسير
+# دليل الاستعمال — وكالتي
 
 دليل مختصر للمدير والموظفين. الأسماء بين « » هي أسماء الأزرار والشاشات كما تظهر في البرنامج.
 
@@ -6,6 +6,8 @@
 - اكتب اسم المستخدم وكلمة المرور ثم «دخول». تبديل اللغة (العربية / Français) من أعلى الشاشة أو من «حسابي».
 - **5 محاولات خاطئة** تقفل الحساب **15 دقيقة**، ويستطيع المدير فتحه فورًا من «المستخدمون والصلاحيات».
 - **ساعة بلا استعمال** تُنهي الجلسة، فتدخل من جديد.
+- **حساب واحد على حاسوب واحد:** إن دخل الحساب نفسه من حاسوب آخر، يعود الحاسوب الأول إلى شاشة الدخول برسالة «دخل هذا الحساب من جهاز آخر»، وما لم يُحفظ فيه يضيع.
+- **عدة نوافذ:** انقر بالزر الأيمن على صفحة في القائمة الجانبية أو على رقم بوليصة أو اسم عميل، ثم «فتح في نافذة أخرى» (مثل «البوالص» في نافذة و«الأداءات» في أخرى). لا دخول من جديد، و«خروج» في أي نافذة يغلق الأخرى.
 - رسالة «تعذّر الوصول إلى الخادم»: تأكد أن حاسوب الخادم يعمل، ثم اضغط «إعداد الاتصال بالخادم» واكتب **اسم حاسوب الخادم** مثل `PC-SERVEUR:4100` (وعلى الخادم نفسه `127.0.0.1`)، وقارن البصمة حرفًا بحرف.
 - نسي المدير كلمة مروره: «نسيت كلمة مرور المدير؟» مع **رمز الاستعادة المطبوع** (16 حرفًا). يُصنع رمز جديد من «حسابي».
 
@@ -112,7 +114,7 @@
 
 ---
 
-# Guide d'utilisation — Alyassir
+# Guide d'utilisation — Wakalati
 
 Guide court pour le gérant et les employés. Les noms entre « » sont ceux des boutons et écrans du programme.
 
@@ -120,6 +122,8 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - Nom d'utilisateur, mot de passe, puis « Se connecter ». La langue (العربية / Français) se change en haut de l'écran ou dans « Mon compte ».
 - **5 essais erronés** bloquent le compte **15 minutes** ; le gérant peut le débloquer tout de suite dans « Utilisateurs et droits ».
 - **Une heure sans activité** termine la séance : reconnectez-vous.
+- **Un compte, un ordinateur :** si le même compte se connecte sur un autre ordinateur, le premier revient à l'écran de connexion avec le message « Ce compte s'est connecté sur un autre ordinateur. » ; ce qui n'y était pas enregistré est perdu.
+- **Plusieurs fenêtres :** clic droit sur une page du menu, un numéro de police ou un nom de client, puis « Ouvrir dans une autre fenêtre » (par exemple « Polices » dans une fenêtre et « Paiements » dans une autre). Pas de nouvelle connexion, et « Déconnexion » dans une fenêtre ferme les autres.
 - Message « Impossible de joindre le serveur » : vérifiez que l'ordinateur serveur est allumé, puis « Paramètres de connexion au serveur » et saisissez le **nom de l'ordinateur serveur**, par ex. `PC-SERVEUR:4100` (sur le serveur lui-même `127.0.0.1`), et comparez l'empreinte caractère par caractère.
 - Le gérant a oublié son mot de passe : « Mot de passe du gérant oublié ? » avec le **code de récupération imprimé** (16 caractères). Un nouveau code se crée dans « Mon compte ».
 

@@ -10,6 +10,7 @@ import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { api } from "../lib/session";
 import type { Page } from "./Shell";
+import { openAttr } from "../lib/windows";
 
 interface VehicleForm {
   plateType: PlateType;
@@ -159,7 +160,7 @@ export function Vehicles({ onOpen }: { onOpen: (page: Page) => void }) {
                   <Td>{v.fiscalPower}</Td>
                   <Td>
                     {v.activePolicyId ? (
-                      <Button size="sm" variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: v.activePolicyId as string })}>
+                      <Button size="sm" variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "policy", id: v.activePolicyId as string })} {...openAttr({ kind: "policy", id: v.activePolicyId as string })}>
                         {t("vehicles.insuredBy", { number: v.activePolicyNumber })}
                       </Button>
                     ) : (
@@ -167,7 +168,7 @@ export function Vehicles({ onOpen }: { onOpen: (page: Page) => void }) {
                     )}
                   </Td>
                   <Td className="text-end">
-                    <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "client", id: v.clientId })}>{t("vehicles.client")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => onOpen({ kind: "client", id: v.clientId })} {...openAttr({ kind: "client", id: v.clientId })}>{t("vehicles.client")}</Button>
                   </Td>
                 </Tr>
               ))}

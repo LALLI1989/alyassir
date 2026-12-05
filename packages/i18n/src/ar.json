@@ -676,7 +676,9 @@
       "before_received": "تاريخ التأكيد قبل تاريخ الاستلام.",
       "before_accident": "تاريخ التصريح قبل تاريخ الحادث.",
       "vehicle_removed_before": "مركبة خرجت من هذه الفترة قبل تاريخ البداية الجديد.",
-      "instalment_closed": "يُصحَّح القسط غير المسدد فقط."
+      "instalment_closed": "يُصحَّح القسط غير المسدد فقط.",
+      "rate_range": "نسبة بين 0 و100، برقمين بعد الفاصلة على الأكثر.",
+      "settlement_before_declaration": "تاريخ التسوية قبل تاريخ التصريح."
     }
   },
   "money": {
@@ -940,7 +942,10 @@
     "system": "أساسي",
     "fee": "رسم الشهادة الثابت:",
     "typeName": "اسم نوع التأمين",
-    "operationName": "اسم العملية"
+    "operationName": "اسم العملية",
+    "commission": "نسبة العمولة %",
+    "commissionOf": "نسبة العمولة % لـ {{name}}",
+    "commissionHint": "اختيارية، مثل 12,5. لا تُستعمل إلا في «سجل عمليات الإنتاج»."
   },
   "finance": {
     "title": "الأداء والأقساط",
@@ -1405,7 +1410,11 @@
       "claimDays": "مطالبات بلا تحديث"
     },
     "whatsappResponsible": "واتساب للمسؤول",
-    "remindersSearch": "اسم العميل أو هاتفه، رقم البوليصة أو الترقيم، رقم الشيك أو المطالبة"
+    "remindersSearch": "اسم العميل أو هاتفه، رقم البوليصة أو الترقيم، رقم الشيك أو المطالبة",
+    "beneficiary": "المستفيد",
+    "settlementReference": "مرجع وسيلة التسوية",
+    "settlementDate": "تاريخ التسوية",
+    "recourse": "مبلغ الطعون"
   },
   "dashboard": {
     "period": "الفترة",
@@ -1457,7 +1466,8 @@
       "account": "الحساب",
       "method": "وسيلة الأداء",
       "origin": "المصدر",
-      "responsible": "المسؤول عن الدين"
+      "responsible": "المسؤول عن الدين",
+      "commission": "عمود العمولة"
     },
     "dueStatus": {
       "open": "غير مسدد",
@@ -1497,7 +1507,9 @@
       "user_activity": "نشاط المستخدمين",
       "audit": "سجل التدقيق",
       "messages": "الرسائل وطلبات التعديل",
-      "insurer_remittance": "البوالص والدفع للشركات"
+      "insurer_remittance": "البوالص والدفع للشركات",
+      "production_register": "سجل عمليات الإنتاج",
+      "claims_register": "سجل المطالبات والتسويات والطعون"
     },
     "columns": {
       "accidentDate": "تاريخ الحادث",
@@ -1576,7 +1588,27 @@
       "remittance": "الدفع للشركة",
       "paidOn": "تاريخ التحويل",
       "month": "الشهر",
-      "periods": "عدد البوالص"
+      "periods": "عدد البوالص",
+      "opDate": "تاريخ العملية",
+      "nature": "طبيعة العملية",
+      "subscriber": "المكتتب",
+      "insuranceCategory": "صنف التأمين",
+      "effectiveDate": "تاريخ السريان",
+      "premium": "القسط الإجمالي",
+      "commission": "العمولة",
+      "collectedOn": "تاريخ التحصيل",
+      "remitReference": "مرجع الدفع للشركة",
+      "remitAmount": "مبلغ الدفع",
+      "remitDate": "تاريخ الدفع",
+      "declarationReceived": "تاريخ استلام التصريح",
+      "insured": "المؤمَّن له",
+      "insurerReference": "مرجع الشركة (رقم المطالبة)",
+      "beneficiary": "المستفيد",
+      "settlementReference": "مرجع وسيلة التسوية",
+      "settlementAmount": "مبلغ التسوية",
+      "settlementDate": "تاريخ التسوية",
+      "recourse": "مبلغ الطعون",
+      "remarks": "الملاحظات"
     },
     "origins": {
       "historical": "الإدخال التاريخي",
@@ -1585,6 +1617,15 @@
     "remittanceStatus": {
       "covered": "مسدَّدة للشركة",
       "uncovered": "غير مسدَّدة"
+    },
+    "commissionModes": {
+      "computed": "محسوب من نسبة نوع التأمين",
+      "empty": "فارغ لتكتبه بيدك"
+    },
+    "productionNature": {
+      "new": "عقد جديد",
+      "renewal": "عقد مجدَّد",
+      "avenant": "ملحق"
     }
   },
   "backups": {

@@ -209,6 +209,8 @@ export const insuranceTypes = pgTable("insurance_types", {
   name: text("name").notNull(),
   requiresVehicle: boolean("requires_vehicle").notNull(),
   supportsFleet: boolean("supports_fleet").notNull(),
+  /** Optional, in basis points (1 250 = 12.5 %): the production register alone (05/12/2026). */
+  commissionRateBp: integer("commission_rate_bp"),
   ...meta(),
 });
 
@@ -743,6 +745,11 @@ export const claims = pgTable("claims", {
   description: text("description").notNull().default(""),
   requestedCents: bigint("requested_cents", { mode: "number" }),
   compensatedCents: bigint("compensated_cents", { mode: "number" }),
+  // The claims register (ACAPS, 05/12/2026); the settled amount is compensatedCents.
+  beneficiary: text("beneficiary").notNull().default(""),
+  settlementReference: text("settlement_reference").notNull().default(""),
+  settlementDate: day("settlement_date"),
+  recourseCents: bigint("recourse_cents", { mode: "number" }),
   notes: text("notes").notNull().default(""),
   status: text("status").$type<ClaimStatus>().notNull().default("declared"),
   lateReason: text("late_reason"),

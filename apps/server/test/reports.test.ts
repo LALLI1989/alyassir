@@ -1,5 +1,5 @@
 /**
- * Phase 6A on a real PostgreSQL: dashboard numbers and cards by permission, the 16 reports
+ * Phase 6A on a real PostgreSQL: dashboard numbers and cards by permission, the 18 reports
  * (columns, totals, permissions, safe and bank), Excel files with translated headers.
  */
 import { randomUUID } from "node:crypto";
@@ -91,7 +91,7 @@ describe("dashboard (SPEC 19)", () => {
 });
 
 describe("reports (SPEC 19)", () => {
-  it("the manager sees the 16 reports; each one answers with its columns and totals", async () => {
+  it("the manager sees the 18 reports; each one answers with its columns and totals", async () => {
     const index = (await t.call("GET", "/api/reports", { token: manager })).body as ReportsIndexDto;
     expect(index.reports.map((r) => r.code)).toEqual([...REPORT_CODES]);
     expect(index.canExport).toBe(true);

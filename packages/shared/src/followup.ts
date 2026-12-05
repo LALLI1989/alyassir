@@ -37,6 +37,11 @@ export const claimUpdateSchema = z.object({
   description: trimmed(2000).default(""),
   requestedCents: optionalAmount,
   compensatedCents: optionalAmount,
+  /** The claims register (ACAPS, 05/12/2026): who is paid, how and when, and the recourse. */
+  beneficiary: trimmed(150).default(""),
+  settlementReference: trimmed(60).default(""),
+  settlementDate: isoDate.nullable().default(null),
+  recourseCents: optionalAmount,
   notes: trimmed(2000).default(""),
   status: z.enum(CLAIM_STATUSES),
   /** Needed to bring back a closed or rejected claim (manager only). */
@@ -105,6 +110,10 @@ export interface ClaimDto {
   description: string;
   requestedCents: number | null;
   compensatedCents: number | null;
+  beneficiary: string;
+  settlementReference: string;
+  settlementDate: string | null;
+  recourseCents: number | null;
   notes: string;
   status: ClaimStatusCode;
   lateReason: string | null;

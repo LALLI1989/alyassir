@@ -16,6 +16,8 @@ export interface InsuranceTypeDto {
   name: string;
   requiresVehicle: boolean;
   supportsFleet: boolean;
+  /** Basis points (1 250 = 12.5 %), or null: the production register alone. */
+  commissionRateBp: number | null;
   archived: boolean;
   version: number;
 }

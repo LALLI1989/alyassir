@@ -676,7 +676,9 @@
       "before_received": "La date de confirmation est avant la date de réception.",
       "before_accident": "La date de déclaration est avant la date de l'accident.",
       "vehicle_removed_before": "Un véhicule a quitté cette période avant la nouvelle date de début.",
-      "instalment_closed": "Seules les échéances non réglées se corrigent."
+      "instalment_closed": "Seules les échéances non réglées se corrigent.",
+      "rate_range": "Un taux entre 0 et 100, avec deux décimales au plus.",
+      "settlement_before_declaration": "La date du règlement est antérieure à la déclaration."
     }
   },
   "money": {
@@ -940,7 +942,10 @@
     "system": "De base",
     "fee": "Frais fixes d'attestation :",
     "typeName": "Nom du type d'assurance",
-    "operationName": "Nom de l'opération"
+    "operationName": "Nom de l'opération",
+    "commission": "Taux de commission %",
+    "commissionOf": "Taux de commission % de {{name}}",
+    "commissionHint": "Facultatif, par exemple 12,5. Sert uniquement au « Registre des actes de production »."
   },
   "finance": {
     "title": "Paiement et échéances",
@@ -1405,7 +1410,11 @@
       "claimDays": "Sinistres sans mise à jour"
     },
     "whatsappResponsible": "WhatsApp au responsable",
-    "remindersSearch": "Client ou téléphone, n° de police ou immatriculation, n° de chèque ou de sinistre"
+    "remindersSearch": "Client ou téléphone, n° de police ou immatriculation, n° de chèque ou de sinistre",
+    "beneficiary": "Bénéficiaire",
+    "settlementReference": "Réf. du moyen de règlement",
+    "settlementDate": "Date du règlement",
+    "recourse": "Montant des recours"
   },
   "dashboard": {
     "period": "Période",
@@ -1457,7 +1466,8 @@
       "account": "Compte",
       "method": "Moyen de paiement",
       "origin": "Origine",
-      "responsible": "Responsable de l'impayé"
+      "responsible": "Responsable de l'impayé",
+      "commission": "Colonne commission"
     },
     "dueStatus": {
       "open": "Non réglé",
@@ -1497,7 +1507,9 @@
       "user_activity": "Activité des utilisateurs",
       "audit": "Journal d'audit",
       "messages": "Messages et demandes de modification",
-      "insurer_remittance": "Polices et paiements aux compagnies"
+      "insurer_remittance": "Polices et paiements aux compagnies",
+      "production_register": "Registre des actes de production",
+      "claims_register": "Registre des sinistres, règlements et recours"
     },
     "columns": {
       "accidentDate": "Date de l'accident",
@@ -1576,7 +1588,27 @@
       "remittance": "Paiement compagnie",
       "paidOn": "Date du virement",
       "month": "Mois",
-      "periods": "Nb de polices"
+      "periods": "Nb de polices",
+      "opDate": "Date de l'opération",
+      "nature": "Nature de l'opération",
+      "subscriber": "Souscripteur",
+      "insuranceCategory": "Catégorie d'assurance",
+      "effectiveDate": "Date d'effet",
+      "premium": "Prime totale",
+      "commission": "Commission",
+      "collectedOn": "Date d'encaissement",
+      "remitReference": "Réf. du versement à la compagnie",
+      "remitAmount": "Montant du versement",
+      "remitDate": "Date du versement",
+      "declarationReceived": "Date de réception de la déclaration",
+      "insured": "Assuré",
+      "insurerReference": "Réf. compagnie (N° de sinistre)",
+      "beneficiary": "Bénéficiaire",
+      "settlementReference": "Réf. du moyen de règlement",
+      "settlementAmount": "Montant du règlement",
+      "settlementDate": "Date du règlement",
+      "recourse": "Montant des recours",
+      "remarks": "Observations"
     },
     "origins": {
       "historical": "Saisie de l'historique",
@@ -1585,6 +1617,15 @@
     "remittanceStatus": {
       "covered": "Réglée à la compagnie",
       "uncovered": "Non réglée"
+    },
+    "commissionModes": {
+      "computed": "Calculée avec le taux de la catégorie",
+      "empty": "Vide, à remplir à la main"
+    },
+    "productionNature": {
+      "new": "Affaire nouvelle",
+      "renewal": "Affaire renouvelée",
+      "avenant": "Avenant"
     }
   },
   "backups": {

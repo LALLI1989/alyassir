@@ -42,6 +42,7 @@ export class CatalogService {
         name: t.name,
         requiresVehicle: t.requiresVehicle,
         supportsFleet: t.supportsFleet,
+        commissionRateBp: t.commissionRateBp,
         archived: t.archivedAt !== null,
         version: t.version,
       })),
@@ -94,17 +95,19 @@ export class CatalogService {
     return this.catalog();
   }
 
-  async updateType(ctx: RequestContext, id: string, version: number, name: string): Promise<InsuranceCatalogDto> {
+  /** The name, and the commission rate when given (undefined keeps it; null clears it). */
+  async updateType(ctx: RequestContext, id: string, version: number, name: string, commissionRateBp?: number | null): Promise<InsuranceCatalogDto> {
     await this.run(async (tx) => {
       const [before] = await tx.select().from(schema.insuranceTypes).where(eq(schema.insuranceTypes.id, id)).for("update");
       checkVersion(before, version);
-      await tx.update(schema.insuranceTypes).set({ name, updatedAt: new Date(), version: version + 1 }).where(eq(schema.insuranceTypes.id, id));
+      const rate = commissionRateBp === undefined ? (before?.commissionRateBp ?? null) : commissionRateBp;
+      await tx.update(schema.insuranceTypes).set({ name, commissionRateBp: rate, updatedAt: new Date(), version: version + 1 }).where(eq(schema.insuranceTypes.id, id));
       await this.audit.record(tx, ctx, {
         action: "insurance_type.update",
         entityType: "insurance_type",
         entityId: id,
-        before: { name: before?.name },
-        after: { name },
+        before: { name: before?.name, commissionRateBp: before?.commissionRateBp ?? null },
+        after: { name, commissionRateBp: rate },
       });
     });
     return this.catalog();

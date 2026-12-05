@@ -63,6 +63,23 @@ function casablancaOffset(at: Date): number {
   return local - Math.floor(at.getTime() / 1000) * 1000;
 }
 
+/**
+ * A commission rate typed in percent ("12,5" or "12.5") as basis points (1 250); "" is null (no rate) and
+ * anything else undefined (refused before sending). Two decimals at most, 100 % at most.
+ */
+export function parseRate(text: string): number | null | undefined {
+  const v = text.trim().replace(",", ".");
+  if (v === "") return null;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(v)) return undefined;
+  const bp = Math.round(Number(v) * 100);
+  return bp <= 10_000 ? bp : undefined;
+}
+
+/** 1 250 basis points -> "12,5" (decimal comma, as the amounts on the screens). */
+export function formatRate(bp: number | null | undefined): string {
+  return bp === null || bp === undefined ? "" : (bp / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2, useGrouping: false });
+}
+
 /** First or last instant of a business day "YYYY-MM-DD" in Casablanca, as ISO text (SPEC 4.11). */
 export function businessDayBound(day: string, end: boolean): string | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);

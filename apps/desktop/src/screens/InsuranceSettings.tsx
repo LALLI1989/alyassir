@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { InsuranceCatalogDto } from "@alyassir/shared";
+import type { InsuranceCatalogDto, InsuranceTypeDto } from "@alyassir/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, Input, Label, NativeSelect, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader } from "../components/common";
 import { Money, useCatalog, useLocalName } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
+import { formatRate, parseRate } from "../lib/format";
 import { api } from "../lib/session";
 
 /** One small form + its call; the catalog is refreshed from the answer. */
@@ -40,6 +41,37 @@ function ArchiveButton({ path, version, archived }: { path: string; version: num
   );
 }
 
+/** The commission rate of one type, changed in place (05/12/2026): the production register alone uses it. */
+function RateCell({ type }: { type: InsuranceTypeDto }) {
+  const { t } = useTranslation();
+  const fieldError = useFieldError();
+  const call = useCatalogCall();
+  const [text, setText] = useState(formatRate(type.commissionRateBp));
+  const rate = parseRate(text);
+  const error = call.error ? asClientError(call.error) : null;
+  const problem = rate === undefined ? t("errors.fields.rate_range") : fieldError(fieldsOf(error).commissionRateBp);
+  return (
+    <form
+      className="grid gap-1"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        if (rate !== undefined) call.mutate({ method: "PATCH", path: `/api/insurance/types/${type.id}`, body: { version: type.version, name: type.name, commissionRateBp: rate } });
+      }}
+    >
+      <div className="flex items-center gap-1">
+        <Input aria-label={t("insurance.commissionOf", { name: type.name })} dir="ltr" inputMode="decimal" className="w-20" value={text} onChange={(e) => setText(e.target.value)} />
+        {rate !== type.commissionRateBp && (
+          <Button size="sm" type="submit" disabled={call.isPending || rate === undefined}>
+            {t("common.save")}
+          </Button>
+        )}
+      </div>
+      {problem && <p className="text-xs text-destructive">{problem}</p>}
+      {error && error.code !== "VALIDATION" && <ErrorMessage error={error} />}
+    </form>
+  );
+}
+
 export function InsuranceSettings() {
   const { t } = useTranslation();
   const fieldError = useFieldError();
@@ -48,6 +80,8 @@ export function InsuranceSettings() {
   const call = useCatalogCall();
   const [insurer, setInsurer] = useState("");
   const [type, setType] = useState({ insurerId: "", name: "", requiresVehicle: true, supportsFleet: false });
+  const [rateText, setRateText] = useState("");
+  const newRate = parseRate(rateText);
   const [months, setMonths] = useState("");
   const [op, setOp] = useState({ name: "" });
   const error = call.error ? asClientError(call.error) : null;
@@ -92,6 +126,7 @@ export function InsuranceSettings() {
               <Th>{t("policies.insurer")}</Th>
               <Th>{t("insurance.requiresVehicle")}</Th>
               <Th>{t("insurance.supportsFleet")}</Th>
+              <Th>{t("insurance.commission")}</Th>
               <Th />
             </Tr>
           </THead>
@@ -102,6 +137,7 @@ export function InsuranceSettings() {
                 <Td>{x.insurerName}</Td>
                 <Td>{x.requiresVehicle ? t("common.yes") : t("common.no")}</Td>
                 <Td>{x.supportsFleet ? t("common.yes") : t("common.no")}</Td>
+                <Td><RateCell key={`${x.id}-${x.version}`} type={x} /></Td>
                 <Td className="text-end">
                   {status(x.archived)}
                   <ArchiveButton path={`/api/insurance/types/${x.id}/archive`} version={x.version} archived={x.archived} />
@@ -110,7 +146,17 @@ export function InsuranceSettings() {
             ))}
           </TBody>
         </Table>
-        <form className="grid gap-3 sm:grid-cols-3" onSubmit={submit("POST", "/api/insurance/types", type, () => setType({ ...type, name: "" }))}>
+        <form
+          className="grid gap-3 sm:grid-cols-3"
+          onSubmit={
+            newRate === undefined
+              ? (e: FormEvent) => e.preventDefault()
+              : submit("POST", "/api/insurance/types", { ...type, commissionRateBp: newRate }, () => {
+                  setType({ ...type, name: "" });
+                  setRateText("");
+                })
+          }
+        >
           <Field id="typeInsurer" label={t("policies.insurer")} error={fieldError(fields.insurerId)}>
             <NativeSelect id="typeInsurer" value={type.insurerId} onChange={(e) => setType({ ...type, insurerId: e.target.value })}>
               <option value="" />
@@ -119,6 +165,14 @@ export function InsuranceSettings() {
           </Field>
           <Field id="typeName" label={t("insurance.typeName")} hint={t("common.latinHint")} error={fieldError(fields.name)}>
             <Input id="typeName" dir="ltr" value={type.name} onChange={(e) => setType({ ...type, name: e.target.value })} />
+          </Field>
+          <Field
+            id="typeRate"
+            label={`${t("insurance.commission")} ${t("common.optional")}`}
+            hint={t("insurance.commissionHint")}
+            error={newRate === undefined ? t("errors.fields.rate_range") : fieldError(fields.commissionRateBp)}
+          >
+            <Input id="typeRate" dir="ltr" inputMode="decimal" value={rateText} onChange={(e) => setRateText(e.target.value)} />
           </Field>
           <div className="flex items-center gap-2">
             <Checkbox id="requiresVehicle" checked={type.requiresVehicle} onCheckedChange={(v) => setType({ ...type, requiresVehicle: v === true, supportsFleet: v === true && type.supportsFleet })} />

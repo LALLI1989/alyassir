@@ -89,7 +89,7 @@ export class InsuranceController {
   @Patch("types/:id")
   updateType(@Param("id", uuid) id: string, @Body() body: unknown, @Ctx() ctx: RequestContext) {
     const input = parse(updateInsuranceTypeSchema, body);
-    return this.catalog.updateType(ctx, id, input.version, input.name);
+    return this.catalog.updateType(ctx, id, input.version, input.name, input.commissionRateBp);
   }
 
   @ManagerOnly()

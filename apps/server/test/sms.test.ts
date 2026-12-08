@@ -204,9 +204,9 @@ describe("every working day, by itself, once live (owner decision 08/12/2026)", 
     await configure({ autoEnabled: false });
     expect((await sms().runAuto()).reason).toBe("off");
     await configure({ autoEnabled: true });
-    await ownerQuery(t.db, "UPDATE system_info SET historical_mode = 'open'");
+    await ownerQuery(t.db, "UPDATE system_info SET historical_mode = 'open', go_live_at = NULL");
     expect((await sms().runAuto()).reason).toBe("historical");
-    await ownerQuery(t.db, "UPDATE system_info SET historical_mode = 'locked'");
+    await ownerQuery(t.db, "UPDATE system_info SET historical_mode = 'locked', go_live_at = now()");
     await configure({ autoEnabled: true, autoTime: "23:59" });
     expect((await sms().runAuto(atLocal(today(), "10:00"))).reason).toBe("early");
     await configure({ autoEnabled: true, autoTime: "00:00" });

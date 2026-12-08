@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { schema } from "@alyassir/db";
 import { renderTemplate, toWhatsappNumber } from "@alyassir/domain";
-import { formatCents, type ContactDto, type TemplateDto, type WhatsappLinkDto } from "@alyassir/shared";
+import { formatCents, type ContactDto, type TemplateDto, type TEMPLATE_CODES, type WhatsappLinkDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
@@ -11,6 +11,36 @@ import { RealtimeService } from "../realtime/realtime.service";
 
 const MAD = { ar: "درهم", fr: "MAD" } as const;
 const day = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
+
+type ClientRow = typeof schema.clients.$inferSelect;
+
+/** A message for a client (WhatsApp or SMS): who gets it and its text, filled by the server. */
+export interface ComposeInput {
+  clientId: string;
+  policyId: string | null;
+  template: (typeof TEMPLATE_CODES)[number];
+  language: "ar" | "fr";
+  toResponsible?: boolean;
+  /** The instalment of an "instalment" message; otherwise the policy's next unpaid one. */
+  instalmentId?: string;
+}
+
+export interface Composed {
+  client: ClientRow;
+  /** The client who answers for the debt, when the message goes to them. */
+  responsible: ClientRow | null;
+  /** The phone the message goes to, as typed in the client's file. */
+  phone: string;
+  /** The policy asked for, otherwise the client's latest one. */
+  policyId: string | null;
+  templateCode: string;
+  language: "ar" | "fr";
+  text: string;
+  /** The line kept in the policy holder's contact log. */
+  note: string;
+}
+
+const clientName = (c: ClientRow) => (c.kind === "company" && c.companyName ? c.companyName : c.fullName);
 
 /** What a client still owes: unpaid instalments and open debts (on one policy, or on all). */
 export async function clientRemaining(db: DbOrTx, clientId: string, policyId: string | null): Promise<number> {
@@ -38,10 +68,11 @@ export class ContactsService {
   async list(clientId: string): Promise<ContactDto[]> {
     const l = schema.contactLogs;
     const rows = await this.database.db
-      .select({ l, name: schema.users.displayName, policyNumber: schema.policies.policyNumber })
+      .select({ l, name: schema.users.displayName, policyNumber: schema.policies.policyNumber, smsState: schema.smsMessages.state, smsError: schema.smsMessages.error })
       .from(l)
-      .innerJoin(schema.users, eq(schema.users.id, l.createdBy))
+      .leftJoin(schema.users, eq(schema.users.id, l.createdBy))
       .leftJoin(schema.policies, eq(schema.policies.id, l.policyId))
+      .leftJoin(schema.smsMessages, eq(schema.smsMessages.contactLogId, l.id))
       .where(eq(l.clientId, clientId))
       .orderBy(desc(l.createdAt))
       .limit(200);
@@ -57,6 +88,8 @@ export class ContactsService {
       language: r.l.language,
       createdAt: r.l.createdAt.toISOString(),
       createdByName: r.name,
+      smsState: r.smsState,
+      smsError: r.smsError,
     }));
   }
 
@@ -105,12 +138,11 @@ export class ContactsService {
     return this.templates();
   }
 
-  /** The message filled by the server (names, plate, dates, amounts) and the wa.me link. */
-  async whatsapp(
-    user: AuthUser,
-    input: { clientId: string; policyId: string | null; template: string; language: "ar" | "fr"; toResponsible?: boolean },
-  ): Promise<WhatsappLinkDto> {
-    const db = this.database.db;
+  /**
+   * The message filled by the server (names, plate, dates, amounts), for WhatsApp and for SMS
+   * (owner decision 08/12/2026: the same templates).
+   */
+  async compose(db: DbOrTx, input: ComposeInput): Promise<Composed> {
     const client = await this.requireClient(db, input.clientId, input.policyId);
     // To the client who answers for this policy's debt (owner decision 03/12/2026).
     let responsible: typeof client | null = null;
@@ -122,8 +154,6 @@ export class ContactsService {
       if (!r) throw new ApiException("NOT_FOUND");
       responsible = r;
     }
-    const phone = toWhatsappNumber((responsible ?? client).phone);
-    if (!phone) throw new ApiException("NO_PHONE");
     const [template] = await db.select().from(schema.whatsappTemplates).where(eq(schema.whatsappTemplates.code, input.template));
     if (!template) throw new ApiException("NOT_FOUND");
     // The policy asked for, otherwise the client's latest one.
@@ -136,27 +166,54 @@ export class ContactsService {
       ORDER BY pp.end_date DESC LIMIT 1`);
     const policy = policyRes.rows[0];
     const remaining = await clientRemaining(db, client.id, input.policyId);
-    const name = client.kind === "company" && client.companyName ? client.companyName : client.fullName;
-    const responsibleName = responsible ? (responsible.kind === "company" && responsible.companyName ? responsible.companyName : responsible.fullName) : "";
+    // One instalment (08/12/2026): the one asked for, otherwise the policy's next unpaid one.
+    const instalmentRes = policy
+      ? await db.execute<{ left: string; due: string }>(sql`
+          SELECT i.amount_cents - i.paid_cents AS left, to_char(i.due_date, 'YYYY-MM-DD') AS due FROM installments i
+          WHERE i.policy_id = ${policy.id} ${input.instalmentId ? sql`AND i.id = ${input.instalmentId}` : sql`AND i.status IN ('pending', 'partial')`}
+          ORDER BY i.due_date, i.seq LIMIT 1`)
+      : { rows: [] };
+    const instalment = instalmentRes.rows[0];
+    const responsibleName = responsible ? clientName(responsible) : "";
     const text = renderTemplate(input.language === "ar" ? template.bodyAr : template.bodyFr, {
-      client: name,
+      client: clientName(client),
       responsible: responsibleName,
       policy: policy?.policy_number ?? "",
       plate: policy?.plate ?? "",
       end_date: day(policy?.end_date),
       remaining: `${formatCents(remaining)} ${MAD[input.language]}`,
+      amount: instalment ? `${formatCents(Number(instalment.left))} ${MAD[input.language]}` : "",
+      due_date: day(instalment?.due),
     });
-    await db.insert(schema.contactLogs).values({
-      clientId: client.id,
+    return {
+      client,
+      responsible,
+      phone: (responsible ?? client).phone,
       policyId: input.policyId ?? policy?.id ?? null,
-      kind: "whatsapp",
       templateCode: template.code,
       language: input.language,
+      text,
       // Kept in the policy holder's file; a message sent to the responsible client says so.
       note: (responsible ? `→ ${responsibleName}: ${text}` : text).slice(0, 1000),
+    };
+  }
+
+  /** The message filled by the server and the wa.me link; nothing is sent by the program. */
+  async whatsapp(user: AuthUser, input: ComposeInput): Promise<WhatsappLinkDto> {
+    const db = this.database.db;
+    const m = await this.compose(db, input);
+    const phone = toWhatsappNumber(m.phone);
+    if (!phone) throw new ApiException("NO_PHONE");
+    await db.insert(schema.contactLogs).values({
+      clientId: m.client.id,
+      policyId: m.policyId,
+      kind: "whatsapp",
+      templateCode: m.templateCode,
+      language: m.language,
+      note: m.note,
       createdBy: user.id,
     });
     this.realtime.notifyAll("contacts");
-    return { url: `https://wa.me/${phone}?text=${encodeURIComponent(text)}`, text, phone };
+    return { url: `https://wa.me/${phone}?text=${encodeURIComponent(m.text)}`, text: m.text, phone };
   }
 }

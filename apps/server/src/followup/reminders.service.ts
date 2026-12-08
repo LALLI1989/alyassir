@@ -116,7 +116,7 @@ export class RemindersService {
             FROM installments i JOIN policies p ON p.id = i.policy_id JOIN clients c ON c.id = p.client_id
             WHERE i.status IN ('pending', 'partial') AND i.due_date <= ${addDays(today, s.instalmentDays)}::date
             ORDER BY i.due_date`,
-        "payment",
+        "instalment",
       );
     }
     if (can("debts.view")) {

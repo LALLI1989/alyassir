@@ -28,6 +28,8 @@ import { ExpensesService } from "./cash/expenses.service";
 import { ClaimsService } from "./followup/claims.service";
 import { ContactsService } from "./followup/contacts.service";
 import { RemindersService } from "./followup/reminders.service";
+import { SmsJobs } from "./followup/sms-jobs";
+import { SmsService } from "./followup/sms.service";
 import { DashboardService } from "./reports/dashboard.service";
 import { ReportsService } from "./reports/reports.service";
 import { BACKUP_CONFIG, BackupsService } from "./backups/backups.service";
@@ -92,6 +94,8 @@ export class AppModule {
         ClaimsService,
         ContactsService,
         RemindersService,
+        SmsService,
+        SmsJobs,
         ReportsService,
         DashboardService,
         BackupsService,

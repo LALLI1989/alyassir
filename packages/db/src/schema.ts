@@ -762,7 +762,7 @@ export const claims = pgTable("claims", {
   isHistorical: boolean("is_historical").notNull().default(false),
 });
 
-export type ContactKind = "called" | "no_answer" | "promise" | "note" | "whatsapp";
+export type ContactKind = "called" | "no_answer" | "promise" | "note" | "whatsapp" | "sms";
 
 export const contactLogs = pgTable("contact_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -774,7 +774,8 @@ export const contactLogs = pgTable("contact_logs", {
   templateCode: text("template_code"),
   language: text("language").$type<"ar" | "fr">(),
   createdAt: ts("created_at").notNull().defaultNow(),
-  createdBy: uuid("created_by").notNull(),
+  /** Null only for an automatic SMS (owner decision 08/12/2026). */
+  createdBy: uuid("created_by"),
 });
 
 export const whatsappTemplates = pgTable("whatsapp_templates", {
@@ -784,6 +785,46 @@ export const whatsappTemplates = pgTable("whatsapp_templates", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: uuid("updated_by"),
   version: integer("version").notNull().default(1),
+});
+
+// ---------------------------------------------------------------- SMS by the agency's phone (08/12/2026)
+export type SmsState = "pending" | "processed" | "sent" | "delivered" | "failed";
+export type SmsOrigin = "manual" | "auto" | "test";
+
+/** The phone (its address on the Wi-Fi and the app's credentials) and the daily sending. One row. */
+export const smsSettings = pgTable("sms_settings", {
+  id: smallint("id").primaryKey(),
+  gatewayUrl: text("gateway_url").notNull(),
+  username: text("username").notNull(),
+  password: text("password").notNull(),
+  autoEnabled: boolean("auto_enabled").notNull(),
+  autoTime: text("auto_time").notNull(),
+  renewalDays: integer("renewal_days").notNull(),
+  instalmentDays: integer("instalment_days").notNull(),
+  language: text("language").$type<"ar" | "fr">().notNull(),
+  alertDay: day("alert_day"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedBy: uuid("updated_by"),
+  version: integer("version").notNull(),
+});
+
+export const smsMessages = pgTable("sms_messages", {
+  id: uuid("id").primaryKey(),
+  clientId: uuid("client_id"),
+  policyId: uuid("policy_id"),
+  contactLogId: uuid("contact_log_id"),
+  phone: text("phone").notNull(),
+  body: text("body").notNull(),
+  parts: integer("parts").notNull(),
+  templateCode: text("template_code"),
+  language: text("language").$type<"ar" | "fr">(),
+  origin: text("origin").$type<SmsOrigin>().notNull(),
+  autoKey: text("auto_key"),
+  state: text("state").$type<SmsState>().notNull(),
+  error: text("error"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  createdBy: uuid("created_by"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
 // ---------------------------------------------------------------- Phase 6B
@@ -869,6 +910,8 @@ export const allTables = {
   claims,
   contactLogs,
   whatsappTemplates,
+  smsSettings,
+  smsMessages,
   backupRuns,
   usbBackupGates,
 };

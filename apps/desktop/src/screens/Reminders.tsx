@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ReminderItemDto, RemindersDto } from "@alyassir/shared";
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, Input, Label, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
 import { PageHeader } from "../components/common";
-import { ContactDialog, WhatsappButton } from "../components/followup";
+import { ContactDialog, SmsButton, WhatsappButton } from "../components/followup";
 import { Code, Money, formatDay } from "../components/insurance";
 import { api, useSession } from "../lib/session";
 import { useListName } from "./Expenses";
@@ -132,7 +132,9 @@ function ReminderTable({ items, onOpen }: { items: ReminderItemDto[]; onOpen: (p
                 <div className="flex flex-wrap justify-end gap-1">
                   <Button size="sm" variant="outline" onClick={() => go(i)}>{t("common.open")}</Button>
                   {i.clientId && i.template && i.phone && <WhatsappButton clientId={i.clientId} policyId={i.policyId} template={i.template} />}
+                  {i.clientId && i.template && i.phone && <SmsButton clientId={i.clientId} policyId={i.policyId} template={i.template} />}
                   {i.clientId && i.policyId && i.responsibleName && <WhatsappButton clientId={i.clientId} policyId={i.policyId} toResponsible />}
+                  {i.clientId && i.policyId && i.responsibleName && <SmsButton clientId={i.clientId} policyId={i.policyId} toResponsible />}
                   {i.clientId && i.template && can("clients.view") && (
                     <Button size="sm" variant="outline" onClick={() => setContact(i)}>
                       <Phone />

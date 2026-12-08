@@ -7,8 +7,11 @@ import { MAX_AMOUNT_CENTS, isIsoDate } from "./insurance";
 export const CLAIM_STATUSES = ["declared", "expertise", "processing", "closed", "rejected"] as const;
 export type ClaimStatusCode = (typeof CLAIM_STATUSES)[number];
 export const CONTACT_KINDS = ["called", "no_answer", "promise", "note"] as const;
-/** "responsible": a reminder to the client who answers for another client's debt (03/12/2026). */
-export const TEMPLATE_CODES = ["renewal", "payment", "responsible"] as const;
+/**
+ * "responsible": a reminder to the client who answers for another client's debt (03/12/2026).
+ * "instalment": one instalment, its amount and its day (08/12/2026, also sent by SMS every day).
+ */
+export const TEMPLATE_CODES = ["renewal", "payment", "responsible", "instalment"] as const;
 
 const trimmed = (max: number) => z.string().trim().max(max, "too_long");
 const requiredText = (max: number) => trimmed(max).min(1, "required");
@@ -83,6 +86,59 @@ export const whatsappLinkSchema = z.object({
 
 export const templateUpdateSchema = z.object({ version, bodyAr: requiredText(1000), bodyFr: requiredText(1000) });
 
+// ------------------------------------------------------------------ SMS by the agency's phone (08/12/2026)
+
+/** The same choices as WhatsApp: a template, a language, maybe the responsible client. */
+export const smsSendSchema = whatsappLinkSchema;
+
+export const SMS_STATES = ["pending", "processed", "sent", "delivered", "failed"] as const;
+export type SmsState = (typeof SMS_STATES)[number];
+export type SmsOrigin = "manual" | "auto" | "test";
+
+export const smsSettingsSchema = z
+  .object({
+    version,
+    /** As the phone app shows it: "192.168.1.50:8080" (http:// and the port 8080 are added if missing). */
+    gatewayAddress: trimmed(200).default(""),
+    username: trimmed(100).default(""),
+    /** Empty: the saved password stays. */
+    password: z.string().max(200, "too_long").default(""),
+    autoEnabled: z.boolean(),
+    autoTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "time_format"),
+    renewalDays: z.number().int().min(1, "range").max(60, "range"),
+    instalmentDays: z.number().int().min(0, "range").max(30, "range"),
+    language: z.enum(["ar", "fr"]),
+  })
+  .superRefine((v, ctx) => {
+    if (v.autoEnabled && !v.gatewayAddress) ctx.addIssue({ code: "custom", message: "required", path: ["gatewayAddress"] });
+  });
+export type SmsSettingsInput = z.infer<typeof smsSettingsSchema>;
+
+/** A test message from the settings, to any mobile number. */
+export const smsTestSchema = z.object({ phone: requiredText(30) });
+
+const GSM_BASIC =
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+const GSM_EXTENDED = "^{}\\[~]|€\f";
+
+/**
+ * How many SMS a text takes: 160 characters in one SMS (153 a part when longer) for plain Latin
+ * text; 70 (67 a part) as soon as one character is outside that alphabet, Arabic for instance.
+ */
+export function smsParts(text: string): number {
+  if (!text) return 1;
+  let gsm = 0;
+  for (const ch of text) {
+    if (GSM_BASIC.includes(ch)) gsm += 1;
+    else if (GSM_EXTENDED.includes(ch)) gsm += 2;
+    else {
+      const units = text.length;
+      return units <= 70 ? 1 : Math.ceil(units / 67);
+    }
+  }
+  return gsm <= 160 ? 1 : Math.ceil(gsm / 153);
+}
+
 /** The search box of the reminders: client, phone, policy, plate or detail (owner decision 04/12/2026). */
 export const reminderSearchSchema = z.object({ q: trimmed(100).default("") });
 
@@ -127,13 +183,17 @@ export interface ContactDto {
   clientId: string;
   policyId: string | null;
   policyNumber: string | null;
-  kind: "called" | "no_answer" | "promise" | "note" | "whatsapp";
+  kind: "called" | "no_answer" | "promise" | "note" | "whatsapp" | "sms";
   promiseDate: string | null;
   note: string;
   templateCode: string | null;
   language: "ar" | "fr" | null;
   createdAt: string;
-  createdByName: string;
+  /** Null for an automatic SMS. */
+  createdByName: string | null;
+  /** An SMS line: what the phone says about it. */
+  smsState: SmsState | null;
+  smsError: string | null;
 }
 
 export interface TemplateDto {
@@ -147,6 +207,37 @@ export interface WhatsappLinkDto {
   url: string;
   text: string;
   phone: string;
+}
+
+/** One SMS handed to the agency's phone. */
+export interface SmsDto {
+  id: string;
+  clientId: string | null;
+  clientName: string | null;
+  policyNumber: string | null;
+  /** International form, "+2126…". */
+  phone: string;
+  body: string;
+  parts: number;
+  templateCode: string | null;
+  language: "ar" | "fr" | null;
+  origin: SmsOrigin;
+  state: SmsState;
+  error: string | null;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface SmsSettingsDto {
+  gatewayAddress: string;
+  username: string;
+  hasPassword: boolean;
+  autoEnabled: boolean;
+  autoTime: string;
+  renewalDays: number;
+  instalmentDays: number;
+  language: "ar" | "fr";
+  version: number;
 }
 
 export type ReminderKind =
@@ -178,8 +269,8 @@ export interface ReminderItemDto {
   amountCents: number | null;
   /** Free detail already in its final form (a claim number, a cheque number…). */
   detail: string | null;
-  /** WhatsApp template that fits this line, if any. */
-  template: "renewal" | "payment" | null;
+  /** WhatsApp (and SMS) template that fits this line, if any. */
+  template: "renewal" | "payment" | "instalment" | null;
   /** A debt line: the client who answers for it, if any (owner decision 03/12/2026). */
   responsibleName: string | null;
 }

@@ -292,6 +292,11 @@
       "drive_not_running": {
         "subject": "Google Drive ne fonctionne pas sur le serveur",
         "intro": "L'application Google Drive n'est pas lancée sur l'ordinateur serveur : les sauvegardes ne sont pas envoyées sur Internet. Ouvrez Google Drive et connectez-vous avec le compte de l'agence."
+      },
+      "sms_phone_unreachable": {
+        "subject": "Le téléphone des SMS ne répond pas",
+        "intro": "Les rappels automatiques du jour ne sont pas partis : le téléphone de l'agence ne répond pas ou refuse le mot de passe. Le programme réessaie chaque minute. Vérifiez que le téléphone est allumé, sur le Wi-Fi, et que l'application tourne.",
+        "error": "Cause"
       }
     }
   },
@@ -463,7 +468,8 @@
       "historical_go_live": "Début du travail réel sans historique",
       "historical_opening": "Solde d'ouverture",
       "historical_correction": "Correction de solde",
-      "historical_finish": "Toutes les anciennes saisies sont faites"
+      "historical_finish": "Toutes les anciennes saisies sont faites",
+      "settings_sms": "Modification des réglages SMS"
     }
   },
   "settings": {
@@ -593,7 +599,7 @@
       "CLAIM_LATE_DECLARATION": "Le délai de déclaration (5 jours, jour du sinistre compris) est dépassé. Seul le gérant peut l'enregistrer en retard, avec un motif.",
       "CLAIM_NUMBER_TAKEN": "Ce n° de sinistre existe déjà chez la même compagnie.",
       "CLAIM_REOPEN_MANAGER": "Seul le gérant peut rouvrir un sinistre clos ou refusé.",
-      "NO_PHONE": "Le numéro de téléphone du client n'est pas utilisable pour WhatsApp.",
+      "NO_PHONE": "Le numéro de téléphone du client n'est pas utilisable.",
       "BACKUPS_UNAVAILABLE": "Ce serveur ne fait pas de sauvegardes.",
       "BACKUP_DIR_UNUSABLE": "Le dossier des sauvegardes est inutilisable. Choisissez-en un autre.",
       "BACKUP_FAILED": "La sauvegarde a échoué. Le gérant est averti.",
@@ -626,7 +632,11 @@
       "VEHICLE_HAS_POLICIES": "Ce véhicule figure sur une police de son propriétaire actuel. Corrigez le client de la police : le véhicule suivra.",
       "PAYMENT_NOT_CORRECTABLE": "Ce paiement ne peut pas être corrigé : rejeté ou annulé, frais d'une opération, ou ce qu'il a réglé est devenu une dette ou est tombé.",
       "INSTALMENT_TOTAL_MISMATCH": "Le total des échéances doit rester le même.",
-      "SIGNED_IN_ELSEWHERE": "Ce compte s'est connecté sur un autre ordinateur."
+      "SIGNED_IN_ELSEWHERE": "Ce compte s'est connecté sur un autre ordinateur.",
+      "NOT_MOBILE": "Ce numéro est un fixe ou n'est pas un mobile : il ne reçoit pas de SMS.",
+      "SMS_NOT_CONFIGURED": "Le téléphone des SMS n'est pas réglé. Le gérant le règle dans les paramètres.",
+      "SMS_PHONE_UNREACHABLE": "Le téléphone de l'agence ne répond pas. Vérifiez qu'il est allumé, sur le Wi-Fi de l'agence et que l'application tourne. Rien n'a été envoyé.",
+      "SMS_PHONE_REFUSED": "Le téléphone de l'agence a refusé le message. Vérifiez le nom d'utilisateur et le mot de passe dans les paramètres."
     },
     "fields": {
       "required": "Ce champ est obligatoire.",
@@ -681,7 +691,8 @@
       "vehicle_removed_before": "Un véhicule a quitté cette période avant la nouvelle date de début.",
       "instalment_closed": "Seules les échéances non réglées se corrigent.",
       "rate_range": "Un taux entre 0 et 100, avec deux décimales au plus.",
-      "settlement_before_declaration": "La date du règlement est antérieure à la déclaration."
+      "settlement_before_declaration": "La date du règlement est antérieure à la déclaration.",
+      "address_format": "Adresse incorrecte. Exemple : 192.168.1.50:8080"
     }
   },
   "money": {
@@ -1387,7 +1398,8 @@
       "no_answer": "Ne répond pas",
       "promise": "Promesse de paiement",
       "note": "Note",
-      "whatsapp": "WhatsApp"
+      "whatsapp": "WhatsApp",
+      "sms": "SMS"
     },
     "whatsapp": "WhatsApp",
     "whatsappTitle": "Message WhatsApp",
@@ -1399,9 +1411,10 @@
     "templates": {
       "renewal": "Rappel de renouvellement",
       "payment": "Rappel de paiement",
-      "responsible": "Rappel au responsable de l'impayé"
+      "responsible": "Rappel au responsable de l'impayé",
+      "instalment": "Rappel d'échéance"
     },
-    "templatesTitle": "Modèles WhatsApp",
+    "templatesTitle": "Modèles de messages (WhatsApp et SMS)",
     "templatesIntro": "Texte des messages en arabe et en français. Le programme remplit les valeurs entre accolades.",
     "templateVariables": "nom du client, n° de police, immatriculation, date d'expiration, reste dû",
     "delaysTitle": "Délais des rappels",
@@ -1417,7 +1430,24 @@
     "beneficiary": "Bénéficiaire",
     "settlementReference": "Réf. du moyen de règlement",
     "settlementDate": "Date du règlement",
-    "recourse": "Montant des recours"
+    "recourse": "Montant des recours",
+    "sms": "SMS",
+    "smsResponsible": "SMS au responsable",
+    "smsTitle": "Envoyer un SMS",
+    "smsInfo": "Le téléphone de l'agence l'envoie depuis son numéro ; elle est notée dans le suivi des contacts, avec son état.",
+    "sendSms": "Envoyer",
+    "smsSent": "Message remis au téléphone de l'agence. Numéro :",
+    "smsPartsN": "Parties : {{n}}",
+    "smsPartsTemplate": "SMS : {{ar}} partie(s) en arabe, {{fr}} en français (70 caractères par partie en arabe, 160 en lettres latines seules).",
+    "automatic": "Automatique",
+    "smsStates": {
+      "pending": "En attente",
+      "processed": "En cours",
+      "sent": "Envoyé",
+      "delivered": "Reçu",
+      "failed": "Échec"
+    },
+    "templateVariablesInstalment": "nom du client, n° de police, montant de l'échéance, sa date"
   },
   "dashboard": {
     "period": "Période",
@@ -1848,6 +1878,35 @@
       "button": "Changer de propriétaire",
       "title": "Changer le propriétaire du véhicule {{plate}}",
       "intro": "Pour un véhicule saisi sous le mauvais client. S'il figure sur une police, corrigez plutôt le client de la police."
+    }
+  },
+  "sms": {
+    "title": "SMS",
+    "intro": "Un téléphone Android de l'agence envoie les SMS depuis son numéro, avec l'application « SMS Gateway for Android » en mode « serveur local », sur le Wi-Fi de l'agence. Les étapes sont dans le guide.",
+    "gatewayAddress": "Adresse du téléphone",
+    "gatewayAddressHint": "Comme l'affiche l'application, par exemple 192.168.1.50:8080",
+    "username": "Nom d'utilisateur",
+    "password": "Mot de passe",
+    "passwordSaved": "Enregistré. Laissez vide pour le garder.",
+    "autoTitle": "Envoi automatique",
+    "autoEnabled": "Envoyer chaque jour les rappels de renouvellement et d'échéance",
+    "autoHint": "Après le passage en activité réelle seulement, les jours ouvrés à partir de l'heure choisie. Chaque rappel part une seule fois, 200 SMS par jour au plus.",
+    "autoTime": "Heure",
+    "renewalDays": "Renouvellement : jours avant la fin",
+    "instalmentDays": "Échéance : jours avant",
+    "language": "Langue des SMS automatiques",
+    "testTitle": "Essai",
+    "testPhone": "Numéro pour l'essai",
+    "testSend": "Envoyer un SMS d'essai",
+    "testOk": "Le téléphone a pris le message. Vérifiez qu'il arrive.",
+    "recent": "Derniers SMS",
+    "phone": "Numéro",
+    "origin": "Par",
+    "parts": "Parties",
+    "origins": {
+      "manual": "Manuel",
+      "auto": "Automatique",
+      "test": "Essai"
     }
   }
 }

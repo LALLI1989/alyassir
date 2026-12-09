@@ -25,7 +25,7 @@ const PASSWORD = "phone-secret-1";
 const CLOUD_USER = "CLOUDUSR";
 const CLOUD_PASSWORD = "cloud-secret-9";
 /** Where the e2e server looks for the cloud (ALYASSIR_SMS_CLOUD_URL in playwright.config.ts). */
-const CLOUD_PORT = 4198;
+const CLOUD_PORT = 4194;
 const received: { id: string; phone: string; text: string }[] = [];
 const cloudReceived: { id: string; phone: string; text: string; ttl?: number }[] = [];
 let server: Server;

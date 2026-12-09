@@ -98,6 +98,13 @@
   5. احجز للتيليفون **عنوانًا ثابتًا في الراوتر** (كما للخادم)، وإلا تغيّر العنوان فتوقفت الرسائل.
   6. في إعدادات أندرويد أوقف «توفير البطارية» لهذا التطبيق، ولا تُغلقه.
   7. في إعدادات التطبيق ← «Messages» ← «Delay between messages»: اترك **مهلة بين الرسائل** (مثلًا 5 إلى 15 ثانية) حتى لا يحجب المشغّل الرقم.
+  - **عبر الأنترنت (التيليفون خارج الوكالة):**
+    1. في التطبيق شغّل «Cloud Server»، ثم «Start Service»، واختر «Sign Up» وأكّد: يظهر اسم المستخدم وكلمة السر في قسم «Cloud Server».
+    2. في البرنامج اختر «طريقة الوصول إلى التيليفون» ← «عبر الأنترنت (الخادم السحابي)»، واكتبهما ثم «حفظ»، ثم «إرسال رسالة تجربة».
+    3. يكفي أنترنت في التيليفون (ويفي أو أنترنت الشريحة) وفي حاسوب الخادم. التيليفون يحتاج خدمات Google، وأوقف عنه «توفير البطارية».
+    - تمرّ الرسائل بخادم مطوّر التطبيق خارج المغرب **دون تشفير**. والرسالة التي لا يأخذها التيليفون خلال 24 ساعة لا تُرسَل.
+    - إن بقيت رسالة أكثر من ساعة دون أن يأخذها التيليفون، تصلك رسالة «تيليفون الرسائل لم يأخذ الرسائل».
+    - للرجوع إلى الويفي اختر «على ويفي الوكالة»: كلمات السر تبقى محفوظة للطريقتين.
   - **الإرسال التلقائي:** أشّر على «إرسال تذكيرات التجديد والأقساط تلقائيًا كل يوم»، واختر الساعة وعدد الأيام واللغة، ثم «حفظ». يعمل بعد «بدء العمل الحي» فقط، في أيام العمل. كل تذكير يُرسَل مرة واحدة، و200 رسالة في اليوم على الأكثر. إن لم يجب التيليفون تصلك رسالة «تيليفون الرسائل لا يجيب»، ويعيد البرنامج المحاولة كل دقيقة.
   - جدول «آخر الرسائل» تحت الإعدادات يعرض كل رسالة ومن أرسلها وحالتها وسبب الفشل.
 - **سجلّا ACAPS في «التقارير»** (يُطبعان PDF ويُنزَّلان Excel، وعناوينهما بالفرنسية كما في السجل الرسمي حين تكون لغة البرنامج الفرنسية):
@@ -226,6 +233,13 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   5. Réservez au téléphone une **adresse fixe dans le routeur** (comme pour le serveur), sinon l'adresse change et les SMS s'arrêtent.
   6. Dans les réglages Android, désactivez l'« économie de batterie » pour cette application, et ne la fermez pas.
   7. Dans les réglages de l'application ← « Messages » ← « Delay between messages » : laissez un **délai entre les messages** (par exemple 5 à 15 secondes) pour que l'opérateur ne bloque pas le numéro.
+  - **Par internet (téléphone hors de l'agence)** :
+    1. Dans l'application, activez « Cloud Server », puis « Start Service », choisissez « Sign Up » et confirmez : le nom d'utilisateur et le mot de passe s'affichent dans la partie « Cloud Server ».
+    2. Dans le programme, choisissez « Comment joindre le téléphone » ← « Par internet (serveur cloud) », saisissez-les puis « Enregistrer », puis « Envoyer un SMS d'essai ».
+    3. Il suffit d'internet sur le téléphone (Wi-Fi ou données mobiles) et sur l'ordinateur serveur. Le téléphone a besoin des services Google ; désactivez son « économie de batterie ».
+    - Les messages passent par le serveur du développeur de l'application, hors du Maroc, **sans chiffrement**. Un message que le téléphone n'a pas pris dans les 24 heures n'est pas envoyé.
+    - Si un message attend plus d'une heure sans que le téléphone le prenne, vous recevez le message « Le téléphone des SMS n'a pas pris les messages ».
+    - Pour revenir au Wi-Fi, choisissez « Sur le Wi-Fi de l'agence » : les mots de passe des deux façons restent enregistrés.
   - **Envoi automatique** : cochez « Envoyer chaque jour les rappels de renouvellement et d'échéance », choisissez l'heure, le nombre de jours et la langue, puis « Enregistrer ». Il fonctionne après le « travail réel » seulement, les jours ouvrés. Chaque rappel part une seule fois, 200 SMS par jour au plus. Si le téléphone ne répond pas, vous recevez le message « Le téléphone des SMS ne répond pas » et le programme réessaie chaque minute.
   - Le tableau « Derniers SMS » sous les réglages montre chaque message, son auteur, son état et la cause d'un échec.
 - **Les registres ACAPS dans « Rapports »** (PDF et Excel ; en français, les titres sont ceux du registre officiel) :

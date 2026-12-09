@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { schema, type Db } from "@alyassir/db";
 import { addDays, isoWeekday, localClock, normalizeGatewayUrl, toSmsNumber } from "@alyassir/domain";
-import { smsParts, type SmsDto, type SmsSettingsDto, type SmsSettingsInput, type SmsState } from "@alyassir/shared";
+import { smsParts, type SmsDto, type SmsMode, type SmsSettingsDto, type SmsSettingsInput, type SmsState } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
@@ -12,7 +12,7 @@ import { MessagesService } from "../messages/messages.service";
 import { messageManager } from "../money/payments.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { ContactsService, type ComposeInput } from "./contacts.service";
-import { GatewayError, gatewaySend, gatewayStatus, type GatewayConfig } from "./sms-gateway";
+import { GatewayError, gatewaySend, gatewayStatus, smsCloudUrl, type GatewayConfig } from "./sms-gateway";
 
 export const SMS_AUTO_JOB = "sms_auto";
 /** At most this many automatic SMS a day, so the operator does not block the agency's number. */
@@ -20,6 +20,8 @@ export const SMS_AUTO_DAILY_LIMIT = 200;
 /** The phone is asked about a message for 3 days at most (a "sent" one for 1 day: no report may come). */
 const POLL_DAYS = 3;
 const POLL_BATCH = 20;
+/** Through the cloud, a message the phone has not taken after an hour: the manager is told (once a day). */
+const OFFLINE_AFTER_MS = 3_600_000;
 
 const RANK: Record<SmsState, number> = { pending: 0, processed: 1, sent: 2, delivered: 3, failed: 3 };
 
@@ -80,16 +82,23 @@ export class SmsService {
     return s;
   }
 
-  private config(s: SettingsRow): GatewayConfig | null {
+  /** How to reach the phone the chosen way (or another one, for the messages that went that way). */
+  private config(s: Pick<SettingsRow, "mode" | "gatewayUrl" | "username" | "password" | "cloudUsername" | "cloudPassword">, channel: SmsMode = s.mode): GatewayConfig | null {
+    if (channel === "cloud") {
+      return s.cloudUsername && s.cloudPassword ? { channel, url: smsCloudUrl(), username: s.cloudUsername, password: s.cloudPassword } : null;
+    }
     const url = s.gatewayUrl ? normalizeGatewayUrl(s.gatewayUrl) : null;
-    return url ? { url, username: s.username, password: s.password } : null;
+    return url ? { channel, url, username: s.username, password: s.password } : null;
   }
 
   private dto(s: SettingsRow): SmsSettingsDto {
     return {
+      mode: s.mode,
       gatewayAddress: s.gatewayUrl,
       username: s.username,
       hasPassword: s.password !== "",
+      cloudUsername: s.cloudUsername,
+      hasCloudPassword: s.cloudPassword !== "",
       autoEnabled: s.autoEnabled,
       autoTime: s.autoTime,
       renewalDays: s.renewalDays,
@@ -119,20 +128,29 @@ export class SmsService {
         gatewayUrl: url,
         username: input.username,
         password: input.password !== "" ? input.password : s.password,
+        mode: input.mode,
+        cloudUsername: input.cloudUsername,
+        cloudPassword: input.cloudPassword !== "" ? input.cloudPassword : s.cloudPassword,
         autoEnabled: input.autoEnabled,
         autoTime: input.autoTime,
         renewalDays: input.renewalDays,
         instalmentDays: input.instalmentDays,
         language: input.language,
       };
+      // The daily sending needs the chosen way to be set up.
+      if (next.autoEnabled && !this.config(next)) {
+        throw new ApiException("VALIDATION", { fields: next.mode === "cloud" ? { cloudPassword: "required" } : { gatewayAddress: "required" } });
+      }
       await tx
         .update(schema.smsSettings)
         .set({ ...next, updatedAt: new Date(), updatedBy: user.id, version: s.version + 1 })
         .where(eq(schema.smsSettings.id, 1));
       // The password never goes into the audit log, only whether it changed.
       const shown = (x: typeof next) => ({
+        mode: x.mode,
         gatewayUrl: x.gatewayUrl,
         username: x.username,
+        cloudUsername: x.cloudUsername,
         autoEnabled: x.autoEnabled,
         autoTime: x.autoTime,
         renewalDays: x.renewalDays,
@@ -144,7 +162,7 @@ export class SmsService {
         entityType: "settings",
         entityId: "sms",
         before: shown(s),
-        after: { ...shown(next), passwordChanged: next.password !== s.password },
+        after: { ...shown(next), passwordChanged: next.password !== s.password, cloudPasswordChanged: next.cloudPassword !== s.cloudPassword },
       });
     });
     this.realtime.notifyAll("settings");
@@ -163,8 +181,9 @@ export class SmsService {
       return await gatewaySend(cfg, message);
     } catch (e) {
       if (!(e instanceof GatewayError)) throw e;
-      this.logger.warn(`phone: ${e.message}`);
-      throw new ApiException(e.kind === "unreachable" ? "SMS_PHONE_UNREACHABLE" : "SMS_PHONE_REFUSED", { detail: e.message });
+      this.logger.warn(`phone (${cfg.channel}): ${e.message}`);
+      const code = e.kind === "refused" ? "SMS_PHONE_REFUSED" : cfg.channel === "cloud" ? "SMS_CLOUD_UNREACHABLE" : "SMS_PHONE_UNREACHABLE";
+      throw new ApiException(code, { detail: e.message });
     }
   }
 
@@ -193,6 +212,7 @@ export class SmsService {
         templateCode: m.templateCode,
         language: m.language,
         origin: "manual",
+        channel: cfg.channel,
         state: result.state,
         error: result.error,
         createdBy: user.id,
@@ -219,6 +239,7 @@ export class SmsService {
       parts: smsParts(text),
       language: s.language,
       origin: "test",
+      channel: cfg.channel,
       state: result.state,
       error: result.error,
       createdBy: user.id,
@@ -264,29 +285,39 @@ export class SmsService {
 
   // ---------------------------------------------------------------- jobs (every minute, sms-jobs.ts)
 
-  /** Asks the phone what became of the messages not settled yet. Returns how many changed. */
+  /** Asks the phone what became of the messages not settled yet, each the way it went. Returns how many changed. */
   async pollStates(now = new Date()): Promise<number> {
-    const cfg = this.config(await this.row());
-    if (!cfg) return 0;
+    const s = await this.row();
+    const configs: Record<SmsMode, GatewayConfig | null> = { local: this.config(s, "local"), cloud: this.config(s, "cloud") };
+    const ways = (Object.keys(configs) as SmsMode[]).filter((c) => configs[c]);
+    if (!ways.length) return 0;
     const db = this.database.db;
     const m = schema.smsMessages;
     const open = await db
-      .select({ id: m.id, state: m.state, error: m.error })
+      .select({ id: m.id, state: m.state, error: m.error, channel: m.channel })
       .from(m)
       .where(
-        sql`${m.createdAt} > ${new Date(now.getTime() - POLL_DAYS * 86_400_000)}
+        sql`${m.channel} IN (${sql.join(
+          ways.map((w) => sql`${w}`),
+          sql`, `,
+        )})
+          AND ${m.createdAt} > ${new Date(now.getTime() - POLL_DAYS * 86_400_000)}
           AND (${m.state} IN ('pending', 'processed') OR (${m.state} = 'sent' AND ${m.createdAt} > ${new Date(now.getTime() - 86_400_000)}))`,
       )
       .orderBy(m.updatedAt)
       .limit(POLL_BATCH);
     let changed = 0;
+    const down = new Set<SmsMode>();
     for (const row of open) {
+      const cfg = configs[row.channel];
+      if (!cfg || down.has(row.channel)) continue;
       let status: Awaited<ReturnType<typeof gatewayStatus>>;
       try {
         status = await gatewayStatus(cfg, row.id);
       } catch (e) {
-        if (e instanceof GatewayError) break; // the phone is off: next minute
-        throw e;
+        if (!(e instanceof GatewayError)) throw e;
+        down.add(row.channel); // the phone (or the cloud) does not answer: next minute
+        continue;
       }
       // Never backwards (a late "sent" after "delivered"); "failed" is final.
       if (status && status.state !== row.state && (RANK[status.state] > RANK[row.state] || status.state === "failed")) {
@@ -298,6 +329,24 @@ export class SmsService {
     }
     if (changed) this.realtime.notifyAll("contacts");
     return changed;
+  }
+
+  /**
+   * Through the cloud, the service keeps a message until the phone takes it. One still waiting after
+   * an hour (and still valid, 24 hours): the phone is off or without internet. The manager is told,
+   * once a day. Returns whether a message went to the manager.
+   */
+  async checkCloudOffline(now = new Date()): Promise<boolean> {
+    const m = schema.smsMessages;
+    const [waiting] = await this.database.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(m)
+      .where(
+        sql`${m.channel} = 'cloud' AND ${m.state} = 'pending'
+          AND ${m.createdAt} < ${new Date(now.getTime() - OFFLINE_AFTER_MS)} AND ${m.createdAt} > ${new Date(now.getTime() - 86_400_000)}`,
+      );
+    if (!waiting?.n) return false;
+    return this.alertManager("offline", localClock(now).day, "sms_phone_offline", { count: waiting.n });
   }
 
   /**
@@ -360,8 +409,8 @@ export class SmsService {
       } catch (e) {
         if (!(e instanceof GatewayError)) throw e;
         if (e.blocksAll) {
-          this.logger.warn(`automatic SMS stopped: ${e.message}`);
-          await this.alertManager(today, e.message);
+          this.logger.warn(`automatic SMS stopped (${cfg.channel}): ${e.message}`);
+          await this.alertManager("unreachable", today, cfg.channel === "cloud" ? "sms_cloud_unreachable" : "sms_phone_unreachable", { error: e.message.slice(0, 300) });
           if (result.sent) this.realtime.notifyAll("contacts");
           return { ...result, reason: "unreachable" };
         }
@@ -388,6 +437,7 @@ export class SmsService {
             language: m.language,
             origin: "auto",
             autoKey: item.key,
+            channel: cfg.channel,
             state: sent.state,
             error: sent.error,
             createdBy: null,
@@ -407,18 +457,23 @@ export class SmsService {
     return result;
   }
 
-  /** Once a day at most: the manager learns the phone does not answer (or refuses the password). */
-  private async alertManager(today: string, error: string): Promise<void> {
-    let managerId: string | null = null;
+  /**
+   * Once a day at most for each kind: the manager learns the phone (or the cloud) does not answer or
+   * refuses the password ("unreachable"), or that the phone did not take its messages ("offline").
+   */
+  private async alertManager(kind: "unreachable" | "offline", today: string, event: string, params: Record<string, unknown>): Promise<boolean> {
+    const column = kind === "offline" ? schema.smsSettings.offlineAlertDay : schema.smsSettings.alertDay;
+    let managerId = null as string | null;
     await this.database.db.transaction(async (tx) => {
       const claimed = await tx
         .update(schema.smsSettings)
-        .set({ alertDay: today })
-        .where(and(eq(schema.smsSettings.id, 1), sql`${schema.smsSettings.alertDay} IS DISTINCT FROM ${today}::date`))
+        .set(kind === "offline" ? { offlineAlertDay: today } : { alertDay: today })
+        .where(and(eq(schema.smsSettings.id, 1), sql`${column} IS DISTINCT FROM ${today}::date`))
         .returning({ id: schema.smsSettings.id });
       if (!claimed.length) return;
-      managerId = await messageManager(this.messages, tx, "sms_phone_unreachable", { error: error.slice(0, 300) });
+      managerId = await messageManager(this.messages, tx, event, params);
     });
     if (managerId) this.messages.notify([managerId]);
+    return managerId !== null;
   }
 }

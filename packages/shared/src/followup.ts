@@ -94,6 +94,9 @@ export const smsSendSchema = whatsappLinkSchema;
 export const SMS_STATES = ["pending", "processed", "sent", "delivered", "failed"] as const;
 export type SmsState = (typeof SMS_STATES)[number];
 export type SmsOrigin = "manual" | "auto" | "test";
+/** How the program reaches the phone (09/12/2026): the agency's Wi-Fi, or the app's cloud server through the internet. */
+export const SMS_MODES = ["local", "cloud"] as const;
+export type SmsMode = (typeof SMS_MODES)[number];
 
 export const smsSettingsSchema = z
   .object({
@@ -103,6 +106,10 @@ export const smsSettingsSchema = z
     username: trimmed(100).default(""),
     /** Empty: the saved password stays. */
     password: z.string().max(200, "too_long").default(""),
+    mode: z.enum(SMS_MODES).default("local"),
+    /** The cloud server's credentials, as the app shows them; an empty password keeps the saved one. */
+    cloudUsername: trimmed(100).default(""),
+    cloudPassword: z.string().max(200, "too_long").default(""),
     autoEnabled: z.boolean(),
     autoTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "time_format"),
     renewalDays: z.number().int().min(1, "range").max(60, "range"),
@@ -110,7 +117,8 @@ export const smsSettingsSchema = z
     language: z.enum(["ar", "fr"]),
   })
   .superRefine((v, ctx) => {
-    if (v.autoEnabled && !v.gatewayAddress) ctx.addIssue({ code: "custom", message: "required", path: ["gatewayAddress"] });
+    if (v.autoEnabled && v.mode === "local" && !v.gatewayAddress) ctx.addIssue({ code: "custom", message: "required", path: ["gatewayAddress"] });
+    if (v.autoEnabled && v.mode === "cloud" && !v.cloudUsername) ctx.addIssue({ code: "custom", message: "required", path: ["cloudUsername"] });
   });
 export type SmsSettingsInput = z.infer<typeof smsSettingsSchema>;
 
@@ -229,9 +237,12 @@ export interface SmsDto {
 }
 
 export interface SmsSettingsDto {
+  mode: SmsMode;
   gatewayAddress: string;
   username: string;
   hasPassword: boolean;
+  cloudUsername: string;
+  hasCloudPassword: boolean;
   autoEnabled: boolean;
   autoTime: string;
   renewalDays: number;

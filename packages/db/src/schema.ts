@@ -790,8 +790,10 @@ export const whatsappTemplates = pgTable("whatsapp_templates", {
 // ---------------------------------------------------------------- SMS by the agency's phone (08/12/2026)
 export type SmsState = "pending" | "processed" | "sent" | "delivered" | "failed";
 export type SmsOrigin = "manual" | "auto" | "test";
+/** How the program reaches the phone (09/12/2026): the agency's Wi-Fi, or the app's cloud server. */
+export type SmsChannel = "local" | "cloud";
 
-/** The phone (its address on the Wi-Fi and the app's credentials) and the daily sending. One row. */
+/** The phone (its address on the Wi-Fi or its cloud account, and the credentials) and the daily sending. One row. */
 export const smsSettings = pgTable("sms_settings", {
   id: smallint("id").primaryKey(),
   gatewayUrl: text("gateway_url").notNull(),
@@ -803,6 +805,10 @@ export const smsSettings = pgTable("sms_settings", {
   instalmentDays: integer("instalment_days").notNull(),
   language: text("language").$type<"ar" | "fr">().notNull(),
   alertDay: day("alert_day"),
+  mode: text("mode").$type<SmsChannel>().notNull(),
+  cloudUsername: text("cloud_username").notNull(),
+  cloudPassword: text("cloud_password").notNull(),
+  offlineAlertDay: day("offline_alert_day"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: uuid("updated_by"),
   version: integer("version").notNull(),
@@ -820,6 +826,7 @@ export const smsMessages = pgTable("sms_messages", {
   language: text("language").$type<"ar" | "fr">(),
   origin: text("origin").$type<SmsOrigin>().notNull(),
   autoKey: text("auto_key"),
+  channel: text("channel").$type<SmsChannel>().notNull().default("local"),
   state: text("state").$type<SmsState>().notNull(),
   error: text("error"),
   createdAt: ts("created_at").notNull().defaultNow(),

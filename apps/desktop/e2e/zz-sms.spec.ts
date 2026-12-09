@@ -2,7 +2,9 @@
  * Owner decision of 08/12/2026: SMS sent by the agency's Android phone. A stand-in phone answers
  * like the "SMS Gateway for Android" app (local server). The manager sets it up in the settings and
  * sends a test; then a renewal reminder goes by SMS from the reminders, and shows in the contact log.
- * Takes the screenshots 39- to 41-.
+ * Then (09/12/2026) the same through the internet: the app's cloud server, so the phone may be
+ * anywhere; a stand-in cloud answers on the port the e2e server is given (playwright.config.ts).
+ * Takes the screenshots 39- to 42-.
  */
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -20,12 +22,19 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 const USER = "sms";
 const PASSWORD = "phone-secret-1";
+const CLOUD_USER = "CLOUDUSR";
+const CLOUD_PASSWORD = "cloud-secret-9";
+/** Where the e2e server looks for the cloud (ALYASSIR_SMS_CLOUD_URL in playwright.config.ts). */
+const CLOUD_PORT = 4198;
 const received: { id: string; phone: string; text: string }[] = [];
+const cloudReceived: { id: string; phone: string; text: string; ttl?: number }[] = [];
 let server: Server;
+let cloud: Server;
 let address = "";
 
-test.beforeAll(async () => {
-  server = createServer((req, res) => {
+/** The app's API: "/messages" (the local server also takes "/message"), with its basic credentials. */
+function fakePhone(user: string, password: string, base: string, into: { id: string; phone: string; text: string; ttl?: number }[]): Server {
+  return createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
@@ -33,21 +42,28 @@ test.beforeAll(async () => {
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(body));
       };
-      if (req.headers.authorization !== `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString("base64")}`) return reply(401, { message: "Unauthorized" });
-      if (req.method === "POST" && req.url === "/message") {
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: string; phoneNumbers: string[]; textMessage: { text: string } };
-        received.push({ id: body.id, phone: body.phoneNumbers[0] ?? "", text: body.textMessage.text });
+      if (req.headers.authorization !== `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`) return reply(401, { message: "Unauthorized" });
+      if (req.method === "POST" && (req.url === `${base}/messages` || req.url === `${base}/message`)) {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: string; phoneNumbers: string[]; textMessage: { text: string }; ttl?: number };
+        into.push({ id: body.id, phone: body.phoneNumbers[0] ?? "", text: body.textMessage.text, ...(body.ttl ? { ttl: body.ttl } : {}) });
         return reply(202, { id: body.id, state: "Pending", recipients: [{ phoneNumber: body.phoneNumbers[0], state: "Pending" }] });
       }
       return reply(404, { message: "Not found" });
     });
   });
+}
+
+test.beforeAll(async () => {
+  server = fakePhone(USER, PASSWORD, "", received);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   address = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  cloud = fakePhone(CLOUD_USER, CLOUD_PASSWORD, "/3rdparty/v1", cloudReceived);
+  await new Promise<void>((resolve) => cloud.listen(CLOUD_PORT, "127.0.0.1", resolve));
 });
 
 test.afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await new Promise<void>((resolve) => cloud.close(() => resolve()));
 });
 
 async function signIn(page: Page) {
@@ -128,4 +144,21 @@ test("the manager sets up the agency's phone, sends a test, then a renewal remin
   await expect(log.getByTestId("sms-state").first()).toHaveText(ar.followup.smsStates.pending);
   await log.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}41-sms-contact-log.png` });
+
+  // Through the internet (09/12/2026): the cloud's own credentials, a clear privacy line, then a test.
+  await page.getByRole("button", { name: ar.shell.settings, exact: true }).click();
+  const card2 = page.getByTestId("sms-settings");
+  await card2.getByLabel(ar.sms.mode).selectOption("cloud");
+  await expect(card2.getByTestId("sms-cloud-privacy")).toHaveText(ar.sms.cloudPrivacy);
+  await expect(card2.getByLabel(ar.sms.gatewayAddress)).toHaveCount(0);
+  await card2.getByLabel(ar.sms.username).fill(CLOUD_USER);
+  await card2.getByLabel(ar.sms.password).fill(CLOUD_PASSWORD);
+  await card2.getByRole("button", { name: ar.common.save, exact: true }).click();
+  await expect(card2.getByText(ar.common.saved)).toBeVisible();
+  await card2.getByLabel(ar.sms.testPhone).fill("0661998877");
+  await card2.getByRole("button", { name: ar.sms.testSend }).click();
+  await expect(card2.getByTestId("sms-test-ok")).toContainText(ar.sms.testOkCloud);
+  expect(cloudReceived.at(-1)).toMatchObject({ phone: "+212661998877", ttl: 86_400 });
+  await card2.scrollIntoViewIfNeeded();
+  await card2.screenshot({ path: `${OUT}42-sms-cloud.png` });
 });

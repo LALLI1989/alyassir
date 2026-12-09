@@ -297,6 +297,16 @@
         "subject": "Le téléphone des SMS ne répond pas",
         "intro": "Les rappels automatiques du jour ne sont pas partis : le téléphone de l'agence ne répond pas ou refuse le mot de passe. Le programme réessaie chaque minute. Vérifiez que le téléphone est allumé, sur le Wi-Fi, et que l'application tourne.",
         "error": "Cause"
+      },
+      "sms_cloud_unreachable": {
+        "subject": "Le service SMS par internet ne répond pas",
+        "intro": "Les rappels automatiques du jour ne sont pas partis : le service SMS par internet ne répond pas ou refuse le mot de passe. Le programme réessaie chaque minute. Vérifiez internet sur l'ordinateur serveur, puis le nom d'utilisateur et le mot de passe dans les paramètres.",
+        "error": "Cause"
+      },
+      "sms_phone_offline": {
+        "subject": "Le téléphone des SMS n'a pas pris les messages",
+        "intro": "Des messages attendent depuis plus d'une heure sans que le téléphone les prenne. Vérifiez qu'il est allumé, qu'il a internet et que l'application tourne. Un message non pris dans les 24 heures n'est pas envoyé.",
+        "count": "Messages en attente"
       }
     }
   },
@@ -636,7 +646,8 @@
       "NOT_MOBILE": "Ce numéro est un fixe ou n'est pas un mobile : il ne reçoit pas de SMS.",
       "SMS_NOT_CONFIGURED": "Le téléphone des SMS n'est pas réglé. Le gérant le règle dans les paramètres.",
       "SMS_PHONE_UNREACHABLE": "Le téléphone de l'agence ne répond pas. Vérifiez qu'il est allumé, sur le Wi-Fi de l'agence et que l'application tourne. Rien n'a été envoyé.",
-      "SMS_PHONE_REFUSED": "Le téléphone de l'agence a refusé le message. Vérifiez le nom d'utilisateur et le mot de passe dans les paramètres."
+      "SMS_PHONE_REFUSED": "Le téléphone de l'agence a refusé le message. Vérifiez le nom d'utilisateur et le mot de passe dans les paramètres.",
+      "SMS_CLOUD_UNREACHABLE": "Impossible de joindre le service des SMS par internet. Vérifiez internet sur l'ordinateur serveur. Rien n'a été envoyé."
     },
     "fields": {
       "required": "Ce champ est obligatoire.",
@@ -1882,7 +1893,7 @@
   },
   "sms": {
     "title": "SMS",
-    "intro": "Un téléphone Android de l'agence envoie les SMS depuis son numéro, avec l'application « SMS Gateway for Android » en mode « serveur local », sur le Wi-Fi de l'agence. Les étapes sont dans le guide.",
+    "intro": "Un téléphone Android de l'agence envoie les SMS depuis son numéro, avec l'application « SMS Gateway for Android ». Le programme le joint sur le Wi-Fi de l'agence (« serveur local » de l'application) ou par internet (« serveur cloud »), le téléphone pouvant alors être n'importe où. Les étapes sont dans le guide.",
     "gatewayAddress": "Adresse du téléphone",
     "gatewayAddressHint": "Comme l'affiche l'application, par exemple 192.168.1.50:8080",
     "username": "Nom d'utilisateur",
@@ -1907,6 +1918,14 @@
       "manual": "Manuel",
       "auto": "Automatique",
       "test": "Essai"
-    }
+    },
+    "mode": "Comment joindre le téléphone",
+    "modes": {
+      "local": "Sur le Wi-Fi de l'agence (serveur local)",
+      "cloud": "Par internet (serveur cloud)"
+    },
+    "cloudHint": "Le nom d'utilisateur et le mot de passe tels que l'application les affiche, dans la partie « Cloud Server ». Il suffit que le téléphone et l'ordinateur serveur aient internet.",
+    "cloudPrivacy": "Par internet, les messages (nom du client, numéro, texte) passent par le serveur du développeur de l'application, hors du Maroc, sans chiffrement. Un message que le téléphone n'a pas pris dans les 24 heures n'est pas envoyé.",
+    "testOkCloud": "Le service a pris le message ; il arrive au téléphone dès qu'il a internet. Vérifiez qu'il arrive."
   }
 }

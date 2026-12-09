@@ -14,6 +14,8 @@ export default defineConfig({
     {
       command: "node ../server/test/e2e-server.mjs",
       url: "http://127.0.0.1:4199/api/health",
+      // The SMS spec's stand-in for the phone app's cloud server (zz-sms.spec.ts).
+      env: { ALYASSIR_SMS_CLOUD_URL: "http://127.0.0.1:4198/3rdparty/v1" },
       reuseExistingServer: false,
       timeout: 60_000,
       stdout: "pipe",

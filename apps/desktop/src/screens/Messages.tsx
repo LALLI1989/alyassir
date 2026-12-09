@@ -115,6 +115,8 @@ function MessageBody({ body, system }: { body: string; system: boolean }) {
       [t("messages.events.manager_recovered.way"), t(`messages.events.manager_recovered.ways.${text(p.way)}`, { defaultValue: text(p.way) })],
       [t("messages.events.manager_recovered.device"), text(p.device)],
     ];
+  } else if (parsed.event === "sms_phone_unreachable") {
+    lines = [[t("messages.events.sms_phone_unreachable.error"), text(p.error)]];
   } else if (parsed.event === "backup_failed") {
     lines = [
       [t("backups.columns.kind"), t(`backups.kinds.${text(p.kind)}`, { defaultValue: text(p.kind) })],

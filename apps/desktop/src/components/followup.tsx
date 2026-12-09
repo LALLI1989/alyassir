@@ -1,8 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Phone } from "lucide-react";
+import { MessageCircle, MessageSquare, Phone, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { CLAIM_STATUSES, CONTACT_KINDS, TEMPLATE_CODES, type ClaimDto, type ClaimStatusCode, type ContactDto, type Page as PageOf, type WhatsappLinkDto } from "@alyassir/shared";
+import { CLAIM_STATUSES, CONTACT_KINDS, TEMPLATE_CODES, type ClaimDto, type ClaimStatusCode, type ContactDto, type Page as PageOf, type SmsDto, type SmsState, type WhatsappLinkDto } from "@alyassir/shared";
 import {
   Alert,
   Badge,
@@ -40,7 +40,9 @@ type TemplateCode = (typeof TEMPLATE_CODES)[number];
  * Opens WhatsApp with a message filled by the server; nothing is sent by the program.
  * `toResponsible`: the message goes to the client who answers for this policy's debt (03/12/2026).
  */
-export function WhatsappButton({ clientId, policyId, template, toResponsible = false, size = "sm" }: { clientId: string; policyId?: string | null; template?: "renewal" | "payment" | null; toResponsible?: boolean; size?: "sm" | "default" }) {
+type ButtonProps = { clientId: string; policyId?: string | null; template?: "renewal" | "payment" | "instalment" | null; toResponsible?: boolean; size?: "sm" | "default" };
+
+export function WhatsappButton({ clientId, policyId, template, toResponsible = false, size = "sm" }: ButtonProps) {
   const { t } = useTranslation();
   const { can } = useSession();
   const [open, setOpen] = useState(false);
@@ -117,6 +119,117 @@ function WhatsappDialog({ clientId, policyId, template: initial, toResponsible, 
   );
 }
 
+// ---------------------------------------------------------------- SMS by the agency's phone (08/12/2026)
+
+/** The SMS buttons show once the manager set up the agency's phone. */
+export function useSmsReady(): boolean {
+  const { can } = useSession();
+  const ready = useQuery({
+    queryKey: ["settings", "smsReady"],
+    queryFn: () => api<{ ready: boolean }>("GET", "/api/contacts/sms"),
+    enabled: can("clients.view"),
+    staleTime: 60_000,
+  });
+  return ready.data?.ready === true;
+}
+
+const SMS_VARIANT: Record<SmsState, "secondary" | "warning" | "success" | "destructive" | "outline"> = {
+  pending: "secondary",
+  processed: "secondary",
+  sent: "outline",
+  delivered: "success",
+  failed: "destructive",
+};
+
+/** What the phone says about an SMS: waiting, being sent, sent, received, failed (with why). */
+export function SmsStateBadge({ state, error }: { state: SmsState; error?: string | null }) {
+  const { t } = useTranslation();
+  return (
+    <Badge variant={SMS_VARIANT[state]} title={error ?? undefined} data-testid="sms-state">
+      {t(`followup.smsStates.${state}`)}
+    </Badge>
+  );
+}
+
+/** Sends an SMS from the agency's phone, with the same templates as WhatsApp. */
+export function SmsButton({ clientId, policyId, template, toResponsible = false, size = "sm" }: ButtonProps) {
+  const { t } = useTranslation();
+  const { can } = useSession();
+  const ready = useSmsReady();
+  const [open, setOpen] = useState(false);
+  if (!can("clients.view") || !ready) return null;
+  return (
+    <>
+      <Button type="button" size={size} variant="outline" onClick={() => setOpen(true)} aria-label={t(toResponsible ? "followup.smsResponsible" : "followup.sms")}>
+        <MessageSquare />
+        {t(toResponsible ? "followup.smsResponsible" : "followup.sms")}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent closeLabel={t("common.close")}>
+          {open && <SmsDialog clientId={clientId} policyId={policyId ?? null} template={toResponsible ? "responsible" : (template ?? "renewal")} toResponsible={toResponsible} onClose={() => setOpen(false)} />}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function SmsDialog({ clientId, policyId, template: initial, toResponsible, onClose }: { clientId: string; policyId: string | null; template: TemplateCode; toResponsible: boolean; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const queries = useQueryClient();
+  const [template, setTemplate] = useState<TemplateCode>(initial);
+  const codes = TEMPLATE_CODES.filter((c) => (c === "responsible") === toResponsible);
+  const [language, setLanguage] = useState<"ar" | "fr">(i18n.language === "fr" ? "fr" : "ar");
+  const [done, setDone] = useState<SmsDto | null>(null);
+  const run = useMutation({
+    mutationFn: () => api<SmsDto>("POST", "/api/contacts/sms", { clientId, policyId, template, language, toResponsible }),
+    onSuccess: async (sms) => {
+      setDone(sms);
+      await queries.invalidateQueries({ queryKey: ["contacts"] });
+    },
+  });
+  const error = run.error ? asClientError(run.error) : null;
+  return (
+    <form onSubmit={(e: FormEvent) => { e.preventDefault(); run.mutate(); }} className="grid gap-4" data-testid="sms-dialog">
+      <DialogHeader>
+        <DialogTitle>{t(toResponsible ? "followup.smsResponsible" : "followup.smsTitle")}</DialogTitle>
+        <DialogDescription>{t("followup.smsInfo")}</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="smsTemplate" label={t("followup.template")}>
+          <NativeSelect id="smsTemplate" value={template} disabled={done !== null} onChange={(e) => setTemplate(e.target.value as TemplateCode)}>
+            {codes.map((c) => <option key={c} value={c}>{t(`followup.templates.${c}`)}</option>)}
+          </NativeSelect>
+        </Field>
+        <Field id="smsLanguage" label={t("followup.language")}>
+          <NativeSelect id="smsLanguage" value={language} disabled={done !== null} onChange={(e) => setLanguage(e.target.value as "ar" | "fr")}>
+            <option value="ar">{t("language.ar")}</option>
+            <option value="fr">{t("language.fr")}</option>
+          </NativeSelect>
+        </Field>
+      </div>
+      {done && (
+        <Alert variant="success">
+          <p dir="auto" className="whitespace-pre-wrap" data-testid="sms-text">{done.body}</p>
+          <p className="mt-1 inline-flex flex-wrap items-center gap-1 text-xs">
+            {t("followup.smsSent")}
+            <bdi dir="ltr">{done.phone}</bdi>
+            <span>· {t("followup.smsPartsN", { n: done.parts })} ·</span>
+            <SmsStateBadge state={done.state} error={done.error} />
+          </p>
+        </Alert>
+      )}
+      {error && <ErrorMessage error={error} />}
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>{t("common.close")}</Button>
+        <Button type="submit" disabled={run.isPending || done !== null}>
+          <Send />
+          {t("followup.sendSms")}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
 // ---------------------------------------------------------------- contact log (SPEC 18.3)
 
 export function ContactLog({ clientId }: { clientId: string }) {
@@ -131,6 +244,7 @@ export function ContactLog({ clientId }: { clientId: string }) {
           {t("followup.addContact")}
         </Button>
         <WhatsappButton clientId={clientId} />
+        <SmsButton clientId={clientId} />
       </div>
       <Table data-testid="contacts">
         <THead>
@@ -155,10 +269,11 @@ export function ContactLog({ clientId }: { clientId: string }) {
                   {t(`followup.contactKinds.${c.kind}`)}
                   {c.promiseDate && <Badge variant="warning">{formatDay(c.promiseDate)}</Badge>}
                   {c.templateCode && <Badge variant="outline">{t(`followup.templates.${c.templateCode}`, { defaultValue: c.templateCode })}</Badge>}
+                  {c.smsState && <SmsStateBadge state={c.smsState} error={c.smsError} />}
                 </span>
               </Td>
               <Td dir="auto" className="max-w-md whitespace-pre-wrap">{c.note}{c.policyNumber ? ` · ${c.policyNumber}` : ""}</Td>
-              <Td>{c.createdByName}</Td>
+              <Td>{c.createdByName ?? t("followup.automatic")}</Td>
             </Tr>
           ))}
         </TBody>

@@ -1,4 +1,4 @@
-/** Phase 5 routes: claims, reminders, contact log, WhatsApp. Each one declares its access. */
+/** Phase 5 routes: claims, reminders, contact log, WhatsApp, SMS (08/12/2026). Each one declares its access. */
 import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import {
   claimCreateSchema,
@@ -7,6 +7,9 @@ import {
   contactCreateSchema,
   reminderSearchSchema,
   reminderSettingsSchema,
+  smsSendSchema,
+  smsSettingsSchema,
+  smsTestSchema,
   templateUpdateSchema,
   whatsappLinkSchema,
 } from "@alyassir/shared";
@@ -17,6 +20,7 @@ import { parse } from "./common/zod";
 import { ClaimsService } from "./followup/claims.service";
 import { ContactsService } from "./followup/contacts.service";
 import { RemindersService } from "./followup/reminders.service";
+import { SmsService } from "./followup/sms.service";
 
 const uuid = new ParseUUIDPipe({ exceptionFactory: () => new ApiException("NOT_FOUND") });
 
@@ -75,7 +79,10 @@ class RemindersController {
 
 @Controller("contacts")
 class ContactsController {
-  constructor(@Inject(ContactsService) private readonly contacts: ContactsService) {}
+  constructor(
+    @Inject(ContactsService) private readonly contacts: ContactsService,
+    @Inject(SmsService) private readonly sms: SmsService,
+  ) {}
 
   @RequirePermission("clients.view")
   @Get("client/:clientId")
@@ -95,6 +102,20 @@ class ContactsController {
     return this.contacts.whatsapp(user, parse(whatsappLinkSchema, body));
   }
 
+  /** Whether the SMS buttons are shown: the manager set up the agency's phone. */
+  @RequirePermission("clients.view")
+  @Get("sms")
+  smsReady() {
+    return this.sms.ready();
+  }
+
+  /** Same people as WhatsApp (owner decision 08/12/2026). */
+  @RequirePermission("clients.view")
+  @Post("sms")
+  sendSms(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+    return this.sms.send(user, parse(smsSendSchema, body));
+  }
+
   @RequirePermission("clients.view")
   @Get("templates")
   templates() {
@@ -108,4 +129,34 @@ class ContactsController {
   }
 }
 
-export const FOLLOWUP_CONTROLLERS = [ClaimsController, RemindersController, ContactsController];
+/** The agency's phone and the daily sending: the manager alone. */
+@Controller("sms")
+class SmsController {
+  constructor(@Inject(SmsService) private readonly sms: SmsService) {}
+
+  @ManagerOnly()
+  @Get()
+  list() {
+    return this.sms.list();
+  }
+
+  @ManagerOnly()
+  @Get("settings")
+  settings() {
+    return this.sms.settings();
+  }
+
+  @ManagerOnly()
+  @Put("settings")
+  update(@Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
+    return this.sms.updateSettings(ctx, user, parse(smsSettingsSchema, body));
+  }
+
+  @ManagerOnly()
+  @Post("test")
+  test(@Body() body: unknown, @CurrentUser() user: AuthUser) {
+    return this.sms.test(user, parse(smsTestSchema, body).phone);
+  }
+}
+
+export const FOLLOWUP_CONTROLLERS = [ClaimsController, RemindersController, ContactsController, SmsController];

@@ -45,7 +45,7 @@ import { Code, Money, MoneyInput, ValidityBadge, formatDay, useCatalog, useLocal
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
-import { ClaimsList, WhatsappButton } from "../components/followup";
+import { ClaimsList, SmsButton, WhatsappButton } from "../components/followup";
 import { ClientDebtWarning, PolicyFinanceSection, useFinance } from "./PolicyFinance";
 import type { Page } from "./Shell";
 import { ResponsibleField } from "./Policies";
@@ -890,6 +890,7 @@ export function PolicyPage({ id, onOpen }: { id: string; onOpen: (page: Page) =>
               <span className="flex flex-wrap items-center gap-2" data-testid="policy-responsible">
                 <Button variant="link" className="h-auto p-0" onClick={() => onOpen({ kind: "client", id: p.responsibleClient?.id as string })} {...openAttr({ kind: "client", id: p.responsibleClient?.id as string })}><span dir="auto">{p.responsibleClient.name}</span></Button>
                 {p.responsibleClient.phone && <WhatsappButton clientId={p.clientId} policyId={p.id} toResponsible />}
+                {p.responsibleClient.phone && <SmsButton clientId={p.clientId} policyId={p.id} toResponsible />}
               </span>
             </Info>
           )}

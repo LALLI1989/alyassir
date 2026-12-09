@@ -1,11 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { LOGO_MAX_BYTES, agencySettingsSchema, type AgencySettingsDto, type ReminderSettings, type TemplateDto } from "@alyassir/shared";
-import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Textarea } from "@alyassir/ui";
+import {
+  LOGO_MAX_BYTES,
+  agencySettingsSchema,
+  smsParts,
+  type AgencySettingsDto,
+  type ReminderSettings,
+  type SmsDto,
+  type SmsSettingsDto,
+  type SmsSettingsInput,
+  type TemplateDto,
+} from "@alyassir/shared";
+import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, Input, Label, NativeSelect, Table, TBody, Td, Textarea, Th, THead, Tr } from "@alyassir/ui";
 import { asClientError, type ClientError } from "../adapters";
 import { Field, PageHeader } from "../components/common";
+import { SmsStateBadge } from "../components/followup";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
+import { formatDateTime } from "../lib/format";
 import { api } from "../lib/session";
 
 type Form = Omit<AgencySettingsDto, "hasLogo" | "backupDir" | "version">;
@@ -130,6 +142,7 @@ export function Settings() {
       <Logo settings={data} />
       <ReminderDelays />
       <WhatsappTemplates />
+      <SmsSettings />
     </div>
   );
 }
@@ -196,6 +209,173 @@ function WhatsappTemplates() {
   );
 }
 
+const TEMPLATE_VARIABLES: Record<string, string> = {
+  renewal: "{client} {policy} {plate} {end_date} {remaining}",
+  payment: "{client} {policy} {plate} {end_date} {remaining}",
+  responsible: "{responsible} {client} {policy} {remaining}",
+  instalment: "{client} {policy} {amount} {due_date}",
+};
+
+type SmsForm = Omit<SmsSettingsInput, "version">;
+
+/**
+ * SMS by the agency's Android phone (owner decision 08/12/2026): its address and the app's
+ * credentials, the daily sending, a test, and the latest messages. The manager alone.
+ */
+function SmsSettings() {
+  const { t } = useTranslation();
+  const fieldError = useFieldError();
+  const queries = useQueryClient();
+  const current = useQuery({ queryKey: ["settings", "sms"], queryFn: () => api<SmsSettingsDto>("GET", "/api/sms/settings") });
+  const [form, setForm] = useState<SmsForm | null>(null);
+  useEffect(() => {
+    if (current.data && !form) {
+      const { hasPassword: _h, version: _v, ...rest } = current.data;
+      setForm({ ...rest, password: "" });
+    }
+  }, [current.data, form]);
+  const save = useMutation({
+    mutationFn: () => api<SmsSettingsDto>("PUT", "/api/sms/settings", { ...form, version: current.data?.version }),
+    onSuccess: async (v) => {
+      queries.setQueryData(["settings", "sms"], v);
+      setForm((f) => (f ? { ...f, gatewayAddress: v.gatewayAddress, password: "" } : f));
+      await queries.invalidateQueries({ queryKey: ["settings", "smsReady"] });
+    },
+  });
+  const [testPhone, setTestPhone] = useState("");
+  const test = useMutation({ mutationFn: () => api<SmsDto>("POST", "/api/sms/test", { phone: testPhone }) });
+  const error = save.error ? asClientError(save.error) : null;
+  const fields = fieldsOf(error);
+  if (!form || !current.data) return null;
+  const set = <K extends keyof SmsForm>(k: K, v: SmsForm[K]) => setForm({ ...form, [k]: v });
+  return (
+    <Card data-testid="sms-settings">
+      <CardHeader>
+        <CardTitle>{t("sms.title")}</CardTitle>
+        <CardDescription>{t("sms.intro")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }} className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field id="smsAddress" label={t("sms.gatewayAddress")} hint={t("sms.gatewayAddressHint")} error={fieldError(fields.gatewayAddress)}>
+              <Input id="smsAddress" dir="ltr" placeholder="192.168.1.50:8080" value={form.gatewayAddress} onChange={(e) => set("gatewayAddress", e.target.value)} />
+            </Field>
+            <Field id="smsUsername" label={t("sms.username")} error={fieldError(fields.username)}>
+              <Input id="smsUsername" dir="ltr" autoComplete="off" value={form.username} onChange={(e) => set("username", e.target.value)} />
+            </Field>
+            <Field id="smsPassword" label={t("sms.password")} hint={current.data.hasPassword ? t("sms.passwordSaved") : undefined} error={fieldError(fields.password)}>
+              <Input id="smsPassword" type="password" dir="ltr" autoComplete="new-password" value={form.password} onChange={(e) => set("password", e.target.value)} />
+            </Field>
+          </div>
+          <div className="grid gap-3 rounded-md border p-3">
+            <span className="font-medium">{t("sms.autoTitle")}</span>
+            <div className="flex items-center gap-2">
+              <Checkbox id="smsAuto" checked={form.autoEnabled} onCheckedChange={(v) => set("autoEnabled", v === true)} />
+              <Label htmlFor="smsAuto">{t("sms.autoEnabled")}</Label>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("sms.autoHint")}</p>
+            <div className="grid gap-4 sm:grid-cols-4">
+              <Field id="smsTime" label={t("sms.autoTime")} error={fieldError(fields.autoTime)}>
+                <Input id="smsTime" type="time" dir="ltr" value={form.autoTime} onChange={(e) => set("autoTime", e.target.value)} />
+              </Field>
+              <Field id="smsRenewalDays" label={t("sms.renewalDays")} error={fieldError(fields.renewalDays)}>
+                <Input id="smsRenewalDays" type="number" dir="ltr" value={form.renewalDays} onChange={(e) => set("renewalDays", Number(e.target.value))} />
+              </Field>
+              <Field id="smsInstalmentDays" label={t("sms.instalmentDays")} error={fieldError(fields.instalmentDays)}>
+                <Input id="smsInstalmentDays" type="number" dir="ltr" value={form.instalmentDays} onChange={(e) => set("instalmentDays", Number(e.target.value))} />
+              </Field>
+              <Field id="smsAutoLanguage" label={t("sms.language")}>
+                <NativeSelect id="smsAutoLanguage" value={form.language} onChange={(e) => set("language", e.target.value as "ar" | "fr")}>
+                  <option value="ar">{t("language.ar")}</option>
+                  <option value="fr">{t("language.fr")}</option>
+                </NativeSelect>
+              </Field>
+            </div>
+          </div>
+          {save.isSuccess && <Alert variant="success">{t("common.saved")}</Alert>}
+          {error && error.code !== "VALIDATION" && <ErrorMessage error={error} />}
+          <div><Button type="submit" disabled={save.isPending}>{t("common.save")}</Button></div>
+        </form>
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); test.mutate(); }} className="grid gap-3 rounded-md border p-3">
+          <span className="font-medium">{t("sms.testTitle")}</span>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field id="smsTestPhone" label={t("sms.testPhone")}>
+              <Input id="smsTestPhone" dir="ltr" className="w-48" placeholder="06…" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} />
+            </Field>
+            <Button type="submit" variant="outline" disabled={test.isPending || !current.data.gatewayAddress}>
+              {t("sms.testSend")}
+            </Button>
+          </div>
+          {test.data && (
+            <Alert variant="success" data-testid="sms-test-ok">
+              <span className="inline-flex flex-wrap items-center gap-2">
+                {t("sms.testOk")}
+                <SmsStateBadge state={test.data.state} error={test.data.error} />
+              </span>
+            </Alert>
+          )}
+          {test.error && <ErrorMessage error={asClientError(test.error)} />}
+        </form>
+        <SmsMessages />
+      </CardContent>
+    </Card>
+  );
+}
+
+function SmsMessages() {
+  const { t } = useTranslation();
+  const list = useQuery({ queryKey: ["contacts", "sms"], queryFn: () => api<SmsDto[]>("GET", "/api/sms"), refetchInterval: 30_000 });
+  return (
+    <div className="grid gap-2">
+      <span className="font-medium">{t("sms.recent")}</span>
+      <Table data-testid="sms-messages">
+        <THead>
+          <Tr>
+            <Th>{t("common.date")}</Th>
+            <Th>{t("policies.client")}</Th>
+            <Th>{t("sms.phone")}</Th>
+            <Th>{t("sms.origin")}</Th>
+            <Th>{t("common.status")}</Th>
+            <Th>{t("sms.parts")}</Th>
+          </Tr>
+        </THead>
+        <TBody>
+          {list.data?.length === 0 && (
+            <Tr>
+              <Td colSpan={6} className="text-center text-muted-foreground">{t("common.empty")}</Td>
+            </Tr>
+          )}
+          {list.data?.map((m) => (
+            <Tr key={m.id}>
+              <Td>{formatDateTime(m.createdAt)}</Td>
+              <Td dir="auto">
+                <div className="grid">
+                  <span>{m.clientName ?? "—"}</span>
+                  {m.policyNumber && <span className="text-xs text-muted-foreground">{m.policyNumber}</span>}
+                </div>
+              </Td>
+              <Td><bdi dir="ltr">{m.phone}</bdi></Td>
+              <Td>
+                <div className="grid">
+                  <span>{t(`sms.origins.${m.origin}`)}</span>
+                  {m.createdByName && <span className="text-xs text-muted-foreground">{m.createdByName}</span>}
+                </div>
+              </Td>
+              <Td>
+                <div className="grid gap-1">
+                  <SmsStateBadge state={m.state} error={m.error} />
+                  {m.error && <span className="text-xs text-destructive" dir="auto">{m.error}</span>}
+                </div>
+              </Td>
+              <Td>{m.parts}</Td>
+            </Tr>
+          ))}
+        </TBody>
+      </Table>
+    </div>
+  );
+}
+
 function TemplateForm({ tpl }: { tpl: TemplateDto }) {
   const { t } = useTranslation();
   const fieldError = useFieldError();
@@ -219,7 +399,10 @@ function TemplateForm({ tpl }: { tpl: TemplateDto }) {
           <Textarea id={`tpl-fr-${tpl.code}`} dir="ltr" rows={4} value={bodyFr} onChange={(e) => setBodyFr(e.target.value)} />
         </Field>
       </div>
-      <p className="text-xs text-muted-foreground"><bdi dir="ltr">{tpl.code === "responsible" ? "{responsible} {client} {policy} {remaining}" : "{client} {policy} {plate} {end_date} {remaining}"}</bdi> — {t("followup.templateVariables")}</p>
+      <p className="text-xs text-muted-foreground">
+        <bdi dir="ltr">{TEMPLATE_VARIABLES[tpl.code] ?? TEMPLATE_VARIABLES.renewal}</bdi> — {t(tpl.code === "instalment" ? "followup.templateVariablesInstalment" : "followup.templateVariables")}
+      </p>
+      <p className="text-xs text-muted-foreground" data-testid={`sms-parts-${tpl.code}`}>{t("followup.smsPartsTemplate", { ar: smsParts(bodyAr), fr: smsParts(bodyFr) })}</p>
       {error && error.code !== "VALIDATION" && <ErrorMessage error={error} />}
       <div>
         <Button type="submit" size="sm" disabled={save.isPending}>{t("common.save")}</Button>

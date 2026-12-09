@@ -134,6 +134,11 @@ export const ERROR_CODES = [
   "INSTALMENT_TOTAL_MISMATCH",
   // 05/12/2026: one account, one computer; signing in on another computer ends this session.
   "SIGNED_IN_ELSEWHERE",
+  // 08/12/2026: SMS by the agency's phone.
+  "NOT_MOBILE",
+  "SMS_NOT_CONFIGURED",
+  "SMS_PHONE_UNREACHABLE",
+  "SMS_PHONE_REFUSED",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

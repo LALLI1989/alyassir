@@ -59,6 +59,40 @@ export function toWhatsappNumber(phone: string): string | null {
   return null;
 }
 
+/**
+ * The number an SMS goes to (owner decision 08/12/2026): a Moroccan mobile (06…, 07…, +2126…,
+ * +2127…) or a foreign number, as "+…". A Moroccan landline (05…, 08…) cannot receive an SMS:
+ * "landline". Null when it cannot be a phone number at all.
+ */
+export function toSmsNumber(phone: string): string | "landline" | null {
+  const international = toWhatsappNumber(phone);
+  if (!international) return null;
+  if (international.startsWith("212") && !/^212[67]\d{8}$/.test(international)) return "landline";
+  return `+${international}`;
+}
+
+/**
+ * The phone's address as the manager types it ("192.168.1.50:8080", "http://192.168.1.50:8080/")
+ * becomes "http://192.168.1.50:8080": http:// and the app's port 8080 are added when missing.
+ * Null when it is not an address.
+ */
+export function normalizeGatewayUrl(address: string): string | null {
+  const text = address.trim().replace(/\/+$/, "");
+  if (!text) return null;
+  const withScheme = /^[a-z]+:\/\//i.test(text) ? text : `http://${text}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname || url.username || url.password || url.search || url.hash) return null;
+  if (url.pathname !== "/" && url.pathname !== "") return null;
+  // A port typed as the scheme's default (":80") is kept too: URL hides it.
+  const port = url.port || /:(\d{1,5})$/.exec(withScheme)?.[1] || "8080";
+  return `${url.protocol}//${url.hostname}:${port}`;
+}
+
 /** Fills {client}, {plate}, {end_date}, {remaining}, {policy}; unknown names are left as they are. */
 export function renderTemplate(body: string, values: Record<string, string>): string {
   return body.replace(/\{([a-z_]+)\}/g, (all, name: string) => (name in values ? (values[name] ?? "") : all));

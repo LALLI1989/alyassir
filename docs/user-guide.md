@@ -91,12 +91,13 @@
 - «الرئيسية» و«التقارير» (PDF و Excel) و«سجل التدقيق».
 - **الرسائل القصيرة (تيليفون الوكالة):** في «إعدادات الوكالة» ← «الرسائل القصيرة».
   1. تيليفون أندرويد فيه شريحة الوكالة وباقة رسائل، يبقى في الوكالة مشحونًا ومتصلًا بويفي الوكالة نفسه الذي عليه الخادم.
-  2. نزّل فيه تطبيق «SMS Gateway for Android» من صفحته الرسمية (sms-gate.app)، واقبل صلاحية الرسائل.
-  3. في التطبيق شغّل «Local Server» ثم اضغط «Offline» ليصير «Online»: يظهر العنوان (مثل `192.168.1.50:8080`) واسم المستخدم وكلمة السر.
+  2. نزّل فيه ملف تطبيق «SMS Gateway for Android» من صفحة إصداراته الرسمية وحدها (`github.com/capcom6/android-sms-gateway/releases`)، النسخة العادية لا «Insecure». اسمح بالتثبيت من «مصادر غير معروفة»، ثم افتح الملف وثبّته، واقبل صلاحية الرسائل. لا تنزّله من موقع آخر.
+     - **إن منعه Google** (Play Protect، في أندرويد 15 وما بعده، لأن التطبيق ليس من المتجر): افتح متجر Play ← صورة حسابك ← «Play Protect» ← الإعدادات (الترس)، وأوقف «فحص التطبيقات باستخدام Play Protect». ثبّت التطبيق، ثم **أعد تشغيل الفحص في الحين**.
+  3. في التطبيق، في الصفحة الأولى، شغّل «Local Server» ثم اضغط «Start Service»: يظهر العنوان (مثل `192.168.1.50:8080`) واسم المستخدم وكلمة السر.
   4. في البرنامج اكتب العنوان واسم المستخدم وكلمة السر ثم «حفظ»، ثم «إرسال رسالة تجربة» إلى رقمك وتأكد من وصولها.
   5. احجز للتيليفون **عنوانًا ثابتًا في الراوتر** (كما للخادم)، وإلا تغيّر العنوان فتوقفت الرسائل.
   6. في إعدادات أندرويد أوقف «توفير البطارية» لهذا التطبيق، ولا تُغلقه.
-  7. في إعدادات التطبيق اترك **مهلة بين الرسائل** (مثلًا 5 إلى 15 ثانية) حتى لا يحجب المشغّل الرقم.
+  7. في إعدادات التطبيق ← «Messages» ← «Delay between messages»: اترك **مهلة بين الرسائل** (مثلًا 5 إلى 15 ثانية) حتى لا يحجب المشغّل الرقم.
   - **الإرسال التلقائي:** أشّر على «إرسال تذكيرات التجديد والأقساط تلقائيًا كل يوم»، واختر الساعة وعدد الأيام واللغة، ثم «حفظ». يعمل بعد «بدء العمل الحي» فقط، في أيام العمل. كل تذكير يُرسَل مرة واحدة، و200 رسالة في اليوم على الأكثر. إن لم يجب التيليفون تصلك رسالة «تيليفون الرسائل لا يجيب»، ويعيد البرنامج المحاولة كل دقيقة.
   - جدول «آخر الرسائل» تحت الإعدادات يعرض كل رسالة ومن أرسلها وحالتها وسبب الفشل.
 - **سجلّا ACAPS في «التقارير»** (يُطبعان PDF ويُنزَّلان Excel، وعناوينهما بالفرنسية كما في السجل الرسمي حين تكون لغة البرنامج الفرنسية):
@@ -218,12 +219,13 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - « Accueil », « Rapports » (PDF et Excel) et « Journal d'audit ».
 - **SMS (téléphone de l'agence)** : dans « Paramètres de l'agence » ← « SMS ».
   1. Un téléphone Android avec la carte SIM de l'agence et un forfait SMS reste à l'agence, chargé et connecté au même Wi-Fi que le serveur.
-  2. Installez l'application « SMS Gateway for Android » depuis son site officiel (sms-gate.app) et acceptez l'accès aux SMS.
-  3. Dans l'application, activez « Local Server » puis touchez « Offline » pour passer à « Online » : l'adresse (par exemple `192.168.1.50:8080`), le nom d'utilisateur et le mot de passe s'affichent.
+  2. Téléchargez le fichier de l'application « SMS Gateway for Android » depuis sa page officielle des versions seulement (`github.com/capcom6/android-sms-gateway/releases`), la version normale et non « Insecure ». Autorisez l'installation depuis des « sources inconnues », ouvrez le fichier pour l'installer et acceptez l'accès aux SMS. Ne le téléchargez pas d'un autre site.
+     - **Si Google le bloque** (Play Protect, sur Android 15 et plus, car l'application ne vient pas du Store) : ouvrez le Play Store ← votre photo de profil ← « Play Protect » ← paramètres (roue dentée), et désactivez « Analyser les applications avec Play Protect ». Installez l'application, puis **réactivez l'analyse tout de suite**.
+  3. Dans l'application, sur la première page, activez « Local Server » puis touchez « Start Service » : l'adresse (par exemple `192.168.1.50:8080`), le nom d'utilisateur et le mot de passe s'affichent.
   4. Dans le programme, saisissez l'adresse, le nom d'utilisateur et le mot de passe puis « Enregistrer », puis « Envoyer un SMS d'essai » à votre numéro et vérifiez qu'il arrive.
   5. Réservez au téléphone une **adresse fixe dans le routeur** (comme pour le serveur), sinon l'adresse change et les SMS s'arrêtent.
   6. Dans les réglages Android, désactivez l'« économie de batterie » pour cette application, et ne la fermez pas.
-  7. Dans les réglages de l'application, laissez un **délai entre les messages** (par exemple 5 à 15 secondes) pour que l'opérateur ne bloque pas le numéro.
+  7. Dans les réglages de l'application ← « Messages » ← « Delay between messages » : laissez un **délai entre les messages** (par exemple 5 à 15 secondes) pour que l'opérateur ne bloque pas le numéro.
   - **Envoi automatique** : cochez « Envoyer chaque jour les rappels de renouvellement et d'échéance », choisissez l'heure, le nombre de jours et la langue, puis « Enregistrer ». Il fonctionne après le « travail réel » seulement, les jours ouvrés. Chaque rappel part une seule fois, 200 SMS par jour au plus. Si le téléphone ne répond pas, vous recevez le message « Le téléphone des SMS ne répond pas » et le programme réessaie chaque minute.
   - Le tableau « Derniers SMS » sous les réglages montre chaque message, son auteur, son état et la cause d'un échec.
 - **Les registres ACAPS dans « Rapports »** (PDF et Excel ; en français, les titres sont ceux du registre officiel) :

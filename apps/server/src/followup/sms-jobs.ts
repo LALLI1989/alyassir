@@ -20,6 +20,7 @@ export class SmsJobs implements OnApplicationBootstrap, OnApplicationShutdown {
       this.running = true;
       (async () => {
         await this.sms.pollStates();
+        await this.sms.checkCloudOffline();
         await this.sms.runAuto();
       })()
         .catch((e: unknown) => this.logger.error(e instanceof Error ? e.message : String(e)))

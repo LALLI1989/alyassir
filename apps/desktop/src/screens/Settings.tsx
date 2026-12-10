@@ -8,6 +8,7 @@ import {
   type AgencySettingsDto,
   type ReminderSettings,
   type SmsDto,
+  type SmsMode,
   type SmsSettingsDto,
   type SmsSettingsInput,
   type TemplateDto,
@@ -230,15 +231,15 @@ function SmsSettings() {
   const [form, setForm] = useState<SmsForm | null>(null);
   useEffect(() => {
     if (current.data && !form) {
-      const { hasPassword: _h, version: _v, ...rest } = current.data;
-      setForm({ ...rest, password: "" });
+      const { hasPassword: _h, hasCloudPassword: _c, version: _v, ...rest } = current.data;
+      setForm({ ...rest, password: "", cloudPassword: "" });
     }
   }, [current.data, form]);
   const save = useMutation({
     mutationFn: () => api<SmsSettingsDto>("PUT", "/api/sms/settings", { ...form, version: current.data?.version }),
     onSuccess: async (v) => {
       queries.setQueryData(["settings", "sms"], v);
-      setForm((f) => (f ? { ...f, gatewayAddress: v.gatewayAddress, password: "" } : f));
+      setForm((f) => (f ? { ...f, gatewayAddress: v.gatewayAddress, password: "", cloudPassword: "" } : f));
       await queries.invalidateQueries({ queryKey: ["settings", "smsReady"] });
     },
   });
@@ -248,6 +249,9 @@ function SmsSettings() {
   const fields = fieldsOf(error);
   if (!form || !current.data) return null;
   const set = <K extends keyof SmsForm>(k: K, v: SmsForm[K]) => setForm({ ...form, [k]: v });
+  // The test goes the saved way, once it is set up.
+  const saved = current.data;
+  const testable = saved.mode === "cloud" ? saved.cloudUsername !== "" && saved.hasCloudPassword : saved.gatewayAddress !== "";
   return (
     <Card data-testid="sms-settings">
       <CardHeader>
@@ -257,16 +261,39 @@ function SmsSettings() {
       <CardContent className="grid gap-5">
         <form onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }} className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field id="smsAddress" label={t("sms.gatewayAddress")} hint={t("sms.gatewayAddressHint")} error={fieldError(fields.gatewayAddress)}>
-              <Input id="smsAddress" dir="ltr" placeholder="192.168.1.50:8080" value={form.gatewayAddress} onChange={(e) => set("gatewayAddress", e.target.value)} />
-            </Field>
-            <Field id="smsUsername" label={t("sms.username")} error={fieldError(fields.username)}>
-              <Input id="smsUsername" dir="ltr" autoComplete="off" value={form.username} onChange={(e) => set("username", e.target.value)} />
-            </Field>
-            <Field id="smsPassword" label={t("sms.password")} hint={current.data.hasPassword ? t("sms.passwordSaved") : undefined} error={fieldError(fields.password)}>
-              <Input id="smsPassword" type="password" dir="ltr" autoComplete="new-password" value={form.password} onChange={(e) => set("password", e.target.value)} />
+            <Field id="smsMode" label={t("sms.mode")}>
+              <NativeSelect id="smsMode" value={form.mode} onChange={(e) => set("mode", e.target.value as SmsMode)}>
+                <option value="local">{t("sms.modes.local")}</option>
+                <option value="cloud">{t("sms.modes.cloud")}</option>
+              </NativeSelect>
             </Field>
           </div>
+          {form.mode === "local" ? (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field id="smsAddress" label={t("sms.gatewayAddress")} hint={t("sms.gatewayAddressHint")} error={fieldError(fields.gatewayAddress)}>
+                <Input id="smsAddress" dir="ltr" placeholder="192.168.1.50:8080" value={form.gatewayAddress} onChange={(e) => set("gatewayAddress", e.target.value)} />
+              </Field>
+              <Field id="smsUsername" label={t("sms.username")} error={fieldError(fields.username)}>
+                <Input id="smsUsername" dir="ltr" autoComplete="off" value={form.username} onChange={(e) => set("username", e.target.value)} />
+              </Field>
+              <Field id="smsPassword" label={t("sms.password")} hint={current.data.hasPassword ? t("sms.passwordSaved") : undefined} error={fieldError(fields.password)}>
+                <Input id="smsPassword" type="password" dir="ltr" autoComplete="new-password" value={form.password} onChange={(e) => set("password", e.target.value)} />
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-3">
+              <p className="text-sm text-muted-foreground">{t("sms.cloudHint")}</p>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field id="smsCloudUsername" label={t("sms.username")} error={fieldError(fields.cloudUsername)}>
+                  <Input id="smsCloudUsername" dir="ltr" autoComplete="off" value={form.cloudUsername} onChange={(e) => set("cloudUsername", e.target.value)} />
+                </Field>
+                <Field id="smsCloudPassword" label={t("sms.password")} hint={current.data.hasCloudPassword ? t("sms.passwordSaved") : undefined} error={fieldError(fields.cloudPassword)}>
+                  <Input id="smsCloudPassword" type="password" dir="ltr" autoComplete="new-password" value={form.cloudPassword} onChange={(e) => set("cloudPassword", e.target.value)} />
+                </Field>
+              </div>
+              <Alert variant="warning" data-testid="sms-cloud-privacy">{t("sms.cloudPrivacy")}</Alert>
+            </div>
+          )}
           <div className="grid gap-3 rounded-md border p-3">
             <span className="font-medium">{t("sms.autoTitle")}</span>
             <div className="flex items-center gap-2">
@@ -302,14 +329,14 @@ function SmsSettings() {
             <Field id="smsTestPhone" label={t("sms.testPhone")}>
               <Input id="smsTestPhone" dir="ltr" className="w-48" placeholder="06…" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} />
             </Field>
-            <Button type="submit" variant="outline" disabled={test.isPending || !current.data.gatewayAddress}>
+            <Button type="submit" variant="outline" disabled={test.isPending || !testable}>
               {t("sms.testSend")}
             </Button>
           </div>
           {test.data && (
             <Alert variant="success" data-testid="sms-test-ok">
               <span className="inline-flex flex-wrap items-center gap-2">
-                {t("sms.testOk")}
+                {t(saved.mode === "cloud" ? "sms.testOkCloud" : "sms.testOk")}
                 <SmsStateBadge state={test.data.state} error={test.data.error} />
               </span>
             </Alert>

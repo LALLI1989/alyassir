@@ -117,6 +117,10 @@ function MessageBody({ body, system }: { body: string; system: boolean }) {
     ];
   } else if (parsed.event === "sms_phone_unreachable") {
     lines = [[t("messages.events.sms_phone_unreachable.error"), text(p.error)]];
+  } else if (parsed.event === "sms_cloud_unreachable") {
+    lines = [[t("messages.events.sms_cloud_unreachable.error"), text(p.error)]];
+  } else if (parsed.event === "sms_phone_offline") {
+    lines = [[t("messages.events.sms_phone_offline.count"), text(p.count)]];
   } else if (parsed.event === "backup_failed") {
     lines = [
       [t("backups.columns.kind"), t(`backups.kinds.${text(p.kind)}`, { defaultValue: text(p.kind) })],

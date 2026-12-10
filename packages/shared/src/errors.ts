@@ -139,6 +139,7 @@ export const ERROR_CODES = [
   "SMS_NOT_CONFIGURED",
   "SMS_PHONE_UNREACHABLE",
   "SMS_PHONE_REFUSED",
+  "SMS_CLOUD_UNREACHABLE",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

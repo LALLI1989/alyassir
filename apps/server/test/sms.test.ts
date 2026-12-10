@@ -315,3 +315,119 @@ describe("every working day, by itself, once live (owner decision 08/12/2026)", 
     await expect(appQuery(t, "UPDATE sms_messages SET body = 'x'")).rejects.toThrow(/permission denied/);
   });
 });
+
+describe("through the internet: the app's cloud server, the phone anywhere (owner decision 09/12/2026)", () => {
+  let cloud: FakePhone;
+  beforeAll(async () => {
+    cloud = await startFakePhone({ basePath: "/3rdparty/v1", username: "CLOUDUSR", password: "cloud-secret-9" });
+    process.env.ALYASSIR_SMS_CLOUD_URL = cloud.url;
+    // The 200 automatic messages of the limit test belong to another day.
+    await ownerQuery(t.db, "UPDATE sms_messages SET created_at = created_at - interval '2 days' WHERE auto_key LIKE 'limit:%'");
+  });
+  afterAll(async () => {
+    delete process.env.ALYASSIR_SMS_CLOUD_URL;
+    await cloud.close();
+  });
+  const toCloud = (over: Record<string, unknown> = {}) => configure({ mode: "cloud", cloudUsername: cloud.username, cloudPassword: "", ...over });
+  const byHand = async (phoneNumber: string, language = "ar") => {
+    const { client, policy } = await insured(phoneNumber);
+    const res = await t.call("POST", "/api/contacts/sms", { token: manager, body: { clientId: client, policyId: policy.id, template: "renewal", language } });
+    return { client, res };
+  };
+  /** The state polling takes 20 messages a minute, the longest waiting first. */
+  const pollAll = async () => {
+    for (let i = 0; i < 6; i++) await sms().pollStates();
+  };
+
+  it("its own credentials, kept apart and never sent back; the Wi-Fi ones stay", async () => {
+    // The daily sending needs the chosen way to be set up.
+    expect((await toCloud({ autoEnabled: true })).body.fields?.cloudPassword).toBe("required");
+    const ok = await toCloud({ cloudPassword: cloud.password });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ mode: "cloud", cloudUsername: "CLOUDUSR", hasCloudPassword: true, gatewayAddress: `http://${phone.address}`, hasPassword: true });
+    expect(JSON.stringify(ok.body)).not.toContain(cloud.password);
+    const audit = await ownerQuery(t.db, "SELECT after FROM audit_log WHERE action = 'settings.sms' ORDER BY id DESC LIMIT 1");
+    expect(audit.rows[0]?.after).toMatchObject({ mode: "cloud", cloudUsername: "CLOUDUSR", cloudPasswordChanged: true });
+    expect(JSON.stringify(audit.rows)).not.toContain(cloud.password);
+    expect((await t.call("GET", "/api/contacts/sms", { token: manager })).body).toEqual({ ready: true });
+  });
+
+  it("the test and a message by hand go to the cloud, valid 24 hours; the state comes back the same way", async () => {
+    const localCount = phone.received.length;
+    const test = await t.call("POST", "/api/sms/test", { token: manager, body: { phone: "0612121212" } });
+    expect(test.status).toBe(201);
+    expect(cloud.received.at(-1)).toMatchObject({ id: test.body.id, phone: "+212612121212", ttl: 86_400 });
+    const { client, res } = await byHand("0662223344", "fr");
+    expect(res.status).toBe(201);
+    const sent = res.body as SmsDto;
+    expect(cloud.received.at(-1)).toMatchObject({ id: sent.id, phone: "+212662223344", ttl: 86_400 });
+    expect(phone.received.length).toBe(localCount);
+    expect((await ownerQuery(t.db, "SELECT channel FROM sms_messages WHERE id = $1", [sent.id])).rows[0]?.channel).toBe("cloud");
+    cloud.states.set(sent.id, { state: "Delivered" });
+    await pollAll();
+    expect((await contacts(client))[0]).toMatchObject({ kind: "sms", smsState: "delivered" });
+  });
+
+  it("back on the Wi-Fi: the cloud credentials stay, and older messages are still asked through the cloud", async () => {
+    const { res } = await byHand("0663334455");
+    const id = (res.body as SmsDto).id;
+    const back = await configure({ cloudUsername: cloud.username });
+    expect(back.body).toMatchObject({ mode: "local", cloudUsername: "CLOUDUSR", hasCloudPassword: true });
+    cloud.states.set(id, { state: "Sent" });
+    await pollAll();
+    expect((await ownerQuery(t.db, "SELECT state, channel FROM sms_messages WHERE id = $1", [id])).rows[0]).toMatchObject({ state: "sent", channel: "cloud" });
+    // A new message goes the chosen way again.
+    const cloudCount = cloud.received.length;
+    expect((await byHand("0663334456")).res.status).toBe(201);
+    expect(cloud.received.length).toBe(cloudCount);
+  });
+
+  it("no internet or no answer from the service: a clear error, nothing written; the daily sending tells the manager once", async () => {
+    await toCloud();
+    cloud.mode = "down";
+    const { client, res } = await byHand("0664445566");
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("SMS_CLOUD_UNREACHABLE");
+    expect(await contacts(client)).toHaveLength(0);
+
+    await toCloud({ autoEnabled: true, autoTime: "00:00" });
+    await newDay();
+    await ownerQuery(t.db, "UPDATE sms_settings SET alert_day = NULL");
+    const x = await ending(5, "0665556677");
+    expect((await sms().runAuto()).reason).toBe("unreachable");
+    expect((await sms().runAuto()).reason).toBe("unreachable");
+    const threads = await ownerQuery(t.db, "SELECT count(*)::int AS n FROM message_threads WHERE subject = 'system:sms_cloud_unreachable'");
+    expect(threads.rows[0]?.n).toBe(1);
+    expect(await autoKeys()).not.toContain(x.key);
+    cloud.mode = "ok";
+    expect((await sms().runAuto()).reason).toBeNull();
+    expect(await autoKeys()).toContain(x.key);
+    expect(cloud.received.some((m) => m.id === autoMessageId(x.key) && m.ttl === 86_400)).toBe(true);
+    expect((await ownerQuery(t.db, "SELECT channel FROM sms_messages WHERE auto_key = $1", [x.key])).rows[0]?.channel).toBe("cloud");
+
+    // A cut after the cloud took a reminder: the same id is refused (409), so it never goes twice.
+    await newDay();
+    const y = await ending(4, "0667778899");
+    cloud.states.set(autoMessageId(y.key), { state: "Pending" });
+    const count = cloud.received.length;
+    expect((await sms().runAuto()).sent).toBe(1);
+    expect(cloud.received.length).toBe(count);
+    expect(await autoKeys()).toContain(y.key);
+    await toCloud({ autoEnabled: false });
+  });
+
+  it("a message the phone has not taken after an hour: the manager is told, once a day", async () => {
+    await ownerQuery(t.db, "UPDATE sms_settings SET offline_alert_day = NULL");
+    expect((await byHand("0668889900")).res.status).toBe(201);
+    // Just sent: nothing to say yet.
+    expect(await sms().checkCloudOffline()).toBe(false);
+    const later = new Date(Date.now() + 2 * 3_600_000);
+    expect(await sms().checkCloudOffline(later)).toBe(true);
+    expect(await sms().checkCloudOffline(later)).toBe(false);
+    const threads = await ownerQuery(t.db, "SELECT count(*)::int AS n FROM message_threads WHERE subject = 'system:sms_phone_offline'");
+    expect(threads.rows[0]?.n).toBe(1);
+    // After 24 hours the phone will not send it any more: no more alerts for it.
+    await ownerQuery(t.db, "UPDATE sms_settings SET offline_alert_day = NULL");
+    expect(await sms().checkCloudOffline(new Date(Date.now() + 25 * 3_600_000))).toBe(false);
+  });
+});

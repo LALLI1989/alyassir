@@ -1,19 +1,29 @@
 /**
- * The agency's Android phone (owner decision 08/12/2026): the open-source "SMS Gateway for Android"
- * app in its local server mode, on the agency's Wi-Fi. Plain HTTP with the app's basic credentials:
- *   POST /message        { id, textMessage: { text }, phoneNumbers: [...], withDeliveryReport } -> 202
- *   GET  /message/{id}   { state, recipients: [{ phoneNumber, state, error }] }
- *   GET  /health         200 when the app runs
- * No cloud service and no internet: the phone sends from the agency's own number.
+ * The agency's Android phone and the open-source "SMS Gateway for Android" app, reached one of two
+ * ways (owner decisions 08/12/2026 and 09/12/2026), with the same API and basic credentials:
+ *   - "local": the app's local server on the agency's Wi-Fi ("http://192.168.1.50:8080");
+ *   - "cloud": the app's public cloud server through the internet, so the phone may be anywhere.
+ *   POST /messages       { id, textMessage: { text }, phoneNumbers: [...], withDeliveryReport } -> 202
+ *   GET  /messages/{id}  { state, recipients: [{ phoneNumber, state, error }] }
+ * The same id again is refused with 409 by both. The phone sends from the agency's own number.
  */
-import type { SmsState } from "@alyassir/shared";
+import type { SmsMode, SmsState } from "@alyassir/shared";
 
 export interface GatewayConfig {
-  /** "http://192.168.1.50:8080" (normalizeGatewayUrl). */
+  channel: SmsMode;
+  /** "http://192.168.1.50:8080" (normalizeGatewayUrl), or the cloud server's API (smsCloudUrl). */
   url: string;
   username: string;
   password: string;
 }
+
+/** The app's public cloud server. Tests point it at a stand-in with ALYASSIR_SMS_CLOUD_URL. */
+export function smsCloudUrl(): string {
+  return (process.env.ALYASSIR_SMS_CLOUD_URL || "https://api.sms-gate.app/3rdparty/v1").replace(/\/+$/, "");
+}
+
+/** Through the cloud, a message the phone has not taken within 24 hours is not sent any more. */
+export const CLOUD_TTL_SECONDS = 86_400;
 
 /**
  * "unreachable": no answer (off, not on the Wi-Fi, app stopped); "refused": it answered no, with
@@ -104,11 +114,12 @@ function messageOf(json: unknown, text: string): string {
  * already accepted (409), so a reminder is never sent twice.
  */
 export async function gatewaySend(cfg: GatewayConfig, message: { id: string; phone: string; text: string }): Promise<{ state: SmsState; error: string | null }> {
-  const { status, json } = await call(cfg, "POST", "/message", {
+  const { status, json } = await call(cfg, "POST", "/messages", {
     id: message.id,
     textMessage: { text: message.text },
     phoneNumbers: [message.phone],
     withDeliveryReport: true,
+    ...(cfg.channel === "cloud" ? { ttl: CLOUD_TTL_SECONDS } : {}),
   });
   if (status === 409) return { state: "pending", error: null };
   if (status < 200 || status >= 300) throw new GatewayError("refused", `HTTP ${status}: ${messageOf(json, "")}`, status);
@@ -117,7 +128,7 @@ export async function gatewaySend(cfg: GatewayConfig, message: { id: string; pho
 
 /** What the phone says now about a message it took; null when it does not know it (any more). */
 export async function gatewayStatus(cfg: GatewayConfig, id: string): Promise<{ state: SmsState; error: string | null } | null> {
-  const { status, json } = await call(cfg, "GET", `/message/${encodeURIComponent(id)}`);
+  const { status, json } = await call(cfg, "GET", `/messages/${encodeURIComponent(id)}`);
   if (status === 404) return null;
   if (status < 200 || status >= 300) throw new GatewayError("refused", `HTTP ${status}: ${messageOf(json, "")}`, status);
   return stateOf((json ?? {}) as GatewayMessage);

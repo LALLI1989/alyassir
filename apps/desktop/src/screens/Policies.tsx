@@ -145,7 +145,7 @@ function PolicyTable({ rows, onOpen }: { rows: PolicySummaryDto[]; onOpen: (page
 }
 
 /** Choose an existing client, or add one on the spot (SPEC 9.1). */
-export function ClientPicker({ onPick }: { onPick: (id: string) => void }) {
+export function ClientPicker({ onPick, allowAdd = true }: { onPick: (id: string) => void; allowAdd?: boolean }) {
   const { t } = useTranslation();
   const { can } = useSession();
   const [q, setQ] = useState("");
@@ -159,7 +159,7 @@ export function ClientPicker({ onPick }: { onPick: (id: string) => void }) {
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2">
         <Input className="max-w-sm" placeholder={t("clients.searchPlaceholder")} aria-label={t("policies.pickClient")} value={q} onChange={(e) => setQ(e.target.value)} />
-        {can("clients.create") && <Button type="button" variant="outline" onClick={() => setAdding(true)}>{t("clients.add")}</Button>}
+        {allowAdd && can("clients.create") && <Button type="button" variant="outline" onClick={() => setAdding(true)}>{t("clients.add")}</Button>}
       </div>
       {found.data?.items.filter((c) => !c.archived).map((c) => (
         <button key={c.id} type="button" className="flex items-center justify-between rounded-md border p-2 text-start hover:bg-accent" onClick={() => onPick(c.id)}>

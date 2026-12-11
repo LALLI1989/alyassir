@@ -497,7 +497,10 @@
     "logoHint": "صورة واحدة PNG أو JPEG، حجمها 500 كيلوبايت على الأكثر. تُستعمل في الطباعة.",
     "logoChoose": "اختيار صورة",
     "logoRemove": "حذف الشعار",
-    "noLogo": "لا يوجد شعار."
+    "noLogo": "لا يوجد شعار.",
+    "email": "البريد الإلكتروني",
+    "ice": "التعريف الموحد للمقاولة (ICE)",
+    "iceHint": "15 رقمًا كما في الوثائق الرسمية للوكالة. يظهر مع البريد في الوصل والتقارير."
   },
   "account": {
     "title": "حسابي",
@@ -703,7 +706,9 @@
       "instalment_closed": "يُصحَّح القسط غير المسدد فقط.",
       "rate_range": "نسبة بين 0 و100، برقمين بعد الفاصلة على الأكثر.",
       "settlement_before_declaration": "تاريخ التسوية قبل تاريخ التصريح.",
-      "address_format": "عنوان غير صحيح. مثال: 192.168.1.50:8080"
+      "address_format": "عنوان غير صحيح. مثال: 192.168.1.50:8080",
+      "email_format": "اكتب بريدًا إلكترونيًا صحيحًا، مثل contact@agence.ma.",
+      "ice_format": "التعريف الموحد للمقاولة 15 رقمًا."
     }
   },
   "money": {
@@ -1177,7 +1182,8 @@
       "transferDate": "تاريخ التحويل",
       "vehicle": "المركبة",
       "writtenOff": "سقط من الدين"
-    }
+    },
+    "ice": "التعريف الموحد للمقاولة: {{number}}"
   },
   "drawer": {
     "title": "الإغلاق اليومي",
@@ -1511,7 +1517,8 @@
       "method": "وسيلة الأداء",
       "origin": "المصدر",
       "responsible": "المسؤول عن الدين",
-      "commission": "عمود العمولة"
+      "commission": "عمود العمولة",
+      "client": "العميل"
     },
     "dueStatus": {
       "open": "غير مسدد",
@@ -1553,7 +1560,10 @@
       "messages": "الرسائل وطلبات التعديل",
       "insurer_remittance": "البوالص والدفع للشركات",
       "production_register": "سجل عمليات الإنتاج",
-      "claims_register": "سجل المطالبات والتسويات والطعون"
+      "claims_register": "سجل المطالبات والتسويات والطعون",
+      "renewals": "التجديدات",
+      "production_summary": "ملخص الإنتاج حسب الشركة والنوع",
+      "client_statement": "كشف حساب العميل"
     },
     "columns": {
       "accidentDate": "تاريخ الحادث",
@@ -1652,7 +1662,13 @@
       "settlementAmount": "مبلغ التسوية",
       "settlementDate": "تاريخ التسوية",
       "recourse": "مبلغ الطعون",
-      "remarks": "الملاحظات"
+      "remarks": "الملاحظات",
+      "renewal": "التجديد",
+      "newIssues": "إصدارات جديدة",
+      "renewals": "تجديدات",
+      "changes": "تغييرات بوليصة",
+      "stopped": "منها مفسوخة أو ملغاة",
+      "inCollection": "قيد التحصيل"
     },
     "origins": {
       "historical": "الإدخال التاريخي",
@@ -1670,7 +1686,14 @@
       "new": "عقد جديد",
       "renewal": "عقد مجدَّد",
       "avenant": "ملحق"
-    }
+    },
+    "renewalStatus": {
+      "renewed": "تجدّدت",
+      "not_renewed": "لم تتجدّد",
+      "upcoming": "لم تنتهِ بعد"
+    },
+    "renewalRate": "نسبة التجديد: {{rate}}% ({{renewed}} من {{decided}})، دون {{upcoming}} لم تنتهِ ولم تتجدّد بعد.",
+    "changeClient": "تغيير العميل"
   },
   "backups": {
     "title": "النسخ الاحتياطية",

@@ -5,10 +5,22 @@
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { businessDay } from "@alyassir/domain";
-import { REPORT_CODES, type DashboardDto, type ExcelFileDto, type ListItemDto, type RemittanceCandidateDto, type ReportDto, type ReportsIndexDto } from "@alyassir/shared";
+import { addDays, businessDay } from "@alyassir/domain";
+import {
+  REPORT_CODES,
+  type AgencySettingsDto,
+  type DashboardDto,
+  type ExcelFileDto,
+  type ListItemDto,
+  type PolicyDto,
+  type PolicyFinanceDto,
+  type ReceiptDto,
+  type RemittanceCandidateDto,
+  type ReportDto,
+  type ReportsIndexDto,
+} from "@alyassir/shared";
 import { MANAGER, createEmployee, startApp, type TestApp } from "./harness";
-import { createClient, createVehicle, mustCreatePolicy, receiveDrawer, setupCatalog, type Setup } from "./fixtures";
+import { cert, createClient, createVehicle, mustCreatePolicy, receiveDrawer, setPeriod, setupCatalog, type Setup } from "./fixtures";
 import ar from "../../../packages/i18n/src/ar.json";
 import fr from "../../../packages/i18n/src/fr.json";
 
@@ -35,6 +47,13 @@ const cashPolicy = async (amountCents: number, paidCents = amountCents) => {
 };
 const dashboard = async (token = manager, period = "month"): Promise<DashboardDto> => (await t.call("GET", `/api/dashboard?period=${period}`, { token })).body;
 const report = (code: string, body: Record<string, unknown> = {}, token = manager) => t.call("POST", `/api/reports/${code}`, { token, body: { language: "ar", ...body } });
+/** The row of a sheet holding this value: the agency's header comes first (10/12/2026). */
+const rowWith = (sheet: ExcelJS.Worksheet | undefined, value: unknown): number => {
+  for (let i = 1; i <= (sheet?.rowCount ?? 0); i++) if ((sheet?.getRow(i).values as unknown[]).includes(value)) return i;
+  return -1;
+};
+/** A text of the interface with its {{values}}. */
+const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(values[k]));
 
 beforeAll(async () => {
   t = await startApp();
@@ -95,8 +114,10 @@ describe("reports (SPEC 19)", () => {
     const index = (await t.call("GET", "/api/reports", { token: manager })).body as ReportsIndexDto;
     expect(index.reports.map((r) => r.code)).toEqual([...REPORT_CODES]);
     expect(index.canExport).toBe(true);
+    // The client's statement is one client's (10/12/2026).
+    const anyClient = ((await t.call("GET", "/api/clients?pageSize=1", { token: manager })).body as { items: { id: string }[] }).items[0]?.id;
     for (const code of REPORT_CODES) {
-      const res = await report(code);
+      const res = await report(code, code === "client_statement" ? { clientId: anyClient } : {});
       expect(res.status, code).toBe(200);
       const r = res.body as ReportDto;
       expect(r.title, code).toBe((ar.reports.titles as Record<string, string>)[code]);
@@ -190,8 +211,8 @@ describe("Excel (SPEC 19)", () => {
       const book = new ExcelJS.Workbook();
       await book.xlsx.load(Buffer.from(file.dataBase64, "base64") as unknown as ArrayBuffer);
       const sheet = book.worksheets[0];
-      expect(sheet?.getCell(1, 1).value).toBe(texts.reports.titles.payments);
-      const header = sheet?.getRow(4).values as unknown[];
+      expect(rowWith(sheet, texts.reports.titles.payments)).toBeGreaterThan(1);
+      const header = sheet?.getRow(rowWith(sheet, texts.reports.columns.amount)).values as unknown[];
       expect(header).toContain(texts.reports.columns.amount);
       expect(header).toContain(texts.reports.columns.client);
       const last = sheet?.getRow(sheet.rowCount).values as unknown[];
@@ -254,5 +275,152 @@ describe("the responsible and the payments to insurers in the reports (owner dec
     expect(((await report("insurer_remittance", { insurerId: s.other })).body as ReportDto).rows).toHaveLength(0);
     const paid = (await report("insurer_withdrawals")).body as ReportDto;
     expect(paid.rows.find((r) => r.reference === "VIR-REP")).toMatchObject({ month, periods: 2 });
+  });
+});
+
+describe("the agency's header and the three reports of 10/12/2026", () => {
+  const today = () => businessDay(new Date());
+  const LOGO = "iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAIAAAD/+uoYAAAAPElEQVR42u3OQQ0AIAwEsPtjEUVzMnsowAI/sqRJBTRr1ziRlpaWln5yOl9IS0tLS0tLS0tLS0tLS49OX2QQ52GdaIEjAAAAAElFTkSuQmCC";
+  const insured = async () => {
+    const client = await createClient(t, manager);
+    const vehicle = await createVehicle(t, manager, client);
+    const policy = await mustCreatePolicy(t, manager, s, client, [vehicle], { totalAmountCents: 120_000 });
+    return { client, vehicle, policy };
+  };
+  const receiptOf = async (policyId: string): Promise<ReceiptDto> => {
+    const f = (await t.call("GET", `/api/policies/${policyId}/finance`, { token: manager })).body as PolicyFinanceDto;
+    return (await t.call("GET", `/api/receipts/${f.receipts[0]?.id}`, { token: manager })).body as ReceiptDto;
+  };
+
+  it("receipts: the new ones carry the e-mail and the ICE; the earlier ones stay as they were printed", async () => {
+    const before = await cashPolicy(40_000);
+    const current = (await t.call("GET", "/api/settings/agency", { token: manager })).body as AgencySettingsDto;
+    const saved = await t.call("PUT", "/api/settings/agency", {
+      token: manager,
+      body: {
+        version: current.version,
+        nameAr: current.nameAr,
+        nameFr: "Agence Test",
+        address: "12 bd Zerktouni, Casablanca",
+        phone: "0522112233",
+        email: "contact@agence-test.ma",
+        licenseNumber: "AG-15",
+        ice: "001 234 567 000 089",
+        idleTimeoutMinutes: current.idleTimeoutMinutes,
+      },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ email: "contact@agence-test.ma", ice: "001234567000089" });
+    const logo = await t.call("PUT", "/api/settings/agency/logo", { token: manager, body: { version: saved.body.version, dataBase64: LOGO } });
+    expect(logo.body.hasLogo).toBe(true);
+    const after = await cashPolicy(40_000);
+    const old = (await receiptOf(before.id)).snapshot.agency;
+    expect(old.email).toBeUndefined();
+    expect(old.ice).toBeUndefined();
+    expect((await receiptOf(after.id)).snapshot.agency).toMatchObject({ email: "contact@agence-test.ma", ice: "001234567000089", licenseNumber: "AG-15", hasLogo: true });
+  });
+
+  it("Excel: the agency's header and its logo come before the title", async () => {
+    const res = await t.call("POST", "/api/reports/payments/excel", { token: manager, body: { language: "fr" } });
+    expect(res.status).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Buffer.from((res.body as ExcelFileDto).dataBase64, "base64") as unknown as ArrayBuffer);
+    const sheet = book.worksheets[0];
+    expect(sheet?.getCell(1, 1).value).toBe("Agence Test");
+    expect(sheet?.getCell(2, 1).value).toBe("12 bd Zerktouni, Casablanca");
+    expect(sheet?.getCell(3, 1).value).toBe("0522112233 · contact@agence-test.ma");
+    expect(sheet?.getCell(4, 1).value).toBe(`${fill(fr.receipt.license, { number: "AG-15" })} · ${fill(fr.receipt.ice, { number: "001234567000089" })}`);
+    expect(sheet?.getImages()).toHaveLength(1);
+    expect(rowWith(sheet, fr.reports.titles.payments)).toBe(6);
+    expect(rowWith(sheet, fr.reports.columns.amount)).toBeGreaterThan(6);
+  });
+
+  it("renewals: renewed (or changed), ended without renewal, not ended yet; annulled left out; the rate", async () => {
+    const expiring = async (endOffset: number) => {
+      const x = await insured();
+      const end = addDays(today(), endOffset);
+      await setPeriod(t, x.policy.id, addDays(end, -364), end, 24 * 400);
+      return x;
+    };
+    const renewed = await expiring(4);
+    const renewal = await t.call("POST", `/api/policies/${renewed.policy.id}/renew`, {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), coverageDurationId: s.months12, totalAmountCents: 130_000, certificates: [{ vehicleId: renewed.vehicle, certificateNumber: cert() }] },
+    });
+    expect(renewal.status).toBe(200);
+    const changed = await expiring(-3);
+    const change = await t.call("POST", `/api/policies/${changed.policy.id}/change`, {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), insuranceTypeId: s.autoType, policyNumber: `${changed.policy.policyNumber}-N`, coverageDurationId: s.months12, totalAmountCents: 140_000, certificates: [{ vehicleId: changed.vehicle, certificateNumber: cert() }] },
+    });
+    expect(change.status).toBe(200);
+    const lost = await expiring(-2);
+    const coming = await expiring(5);
+    const annulled = await insured();
+    await setPeriod(t, annulled.policy.id, addDays(today(), -10), addDays(today(), 3), 24 * 10);
+    const annul = await t.call("POST", `/api/policies/${annulled.policy.id}/annul`, { token: manager, body: { idempotencyKey: randomUUID(), reason: "طلب العميل" } });
+    expect(annul.body.validity).toBe("annulled");
+
+    const days = { from: addDays(today(), -6), to: addDays(today(), 6) };
+    const r = (await report("renewals", days)).body as ReportDto;
+    const status = (p: PolicyDto) => r.rows.find((x) => x.policyNumber === p.policyNumber)?.renewal;
+    expect(status(renewed.policy)).toBe(ar.reports.renewalStatus.renewed);
+    expect(status(changed.policy)).toBe(ar.reports.renewalStatus.renewed);
+    expect(status(lost.policy)).toBe(ar.reports.renewalStatus.not_renewed);
+    expect(status(coming.policy)).toBe(ar.reports.renewalStatus.upcoming);
+    expect(status(annulled.policy)).toBeUndefined();
+    // The new period and the new policy end in a year: not in these days.
+    expect(r.rows.filter((x) => x.policyNumber === renewed.policy.policyNumber)).toHaveLength(1);
+    expect(r.rows.find((x) => x.policyNumber === `${changed.policy.policyNumber}-N`)).toBeUndefined();
+    expect(r.rows.find((x) => x.policyNumber === lost.policy.policyNumber)?.phone).toBeTruthy();
+    const n = (w: string) => r.rows.filter((x) => x.renewal === w).length;
+    const yes = n(ar.reports.renewalStatus.renewed);
+    const decided = yes + n(ar.reports.renewalStatus.not_renewed);
+    expect(r.summary).toBe(fill(ar.reports.renewalRate, { rate: Math.round((yes * 100) / decided), renewed: yes, decided, upcoming: n(ar.reports.renewalStatus.upcoming) }));
+    // One status chosen: its rows only, and no rate.
+    const only = (await report("renewals", { ...days, status: "not_renewed" })).body as ReportDto;
+    expect(only.rows.length).toBeGreaterThan(0);
+    expect(only.rows.every((x) => x.renewal === ar.reports.renewalStatus.not_renewed)).toBe(true);
+    expect(only.summary).toBeNull();
+  });
+
+  it("production summary: by insurer and type, the same totals as the policies report, no commission", async () => {
+    const sum = (await report("production_summary")).body as ReportDto;
+    const policies = (await report("policies")).body as ReportDto;
+    expect(sum.rows.length).toBeGreaterThan(0);
+    expect(sum.totals.amount).toBe(policies.totals.amount);
+    expect(sum.totals.periods).toBe(policies.rows.length);
+    expect((sum.totals.newIssues ?? 0) + (sum.totals.renewals ?? 0) + (sum.totals.changes ?? 0)).toBe(sum.totals.periods);
+    const stopped = policies.rows.filter((x) => x.validity === ar.policies.validities.annulled || x.validity === ar.policies.validities.cancelled).length;
+    expect(sum.totals.stopped).toBe(stopped);
+    expect(sum.columns.map((c) => c.key)).not.toContain("commission");
+  });
+
+  it("client statement: each policy of one client, due, paid and owed as on the policy's page", async () => {
+    const client = await createClient(t, manager);
+    const paidPolicy = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], { totalAmountCents: 300_000, finance: { payments: [{ method: "cash", amountCents: 300_000 }] } });
+    const unpaidPolicy = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], { totalAmountCents: 200_000 });
+    const r = (await report("client_statement", { clientId: client })).body as ReportDto;
+    expect(r.rows).toHaveLength(2);
+    for (const p of [paidPolicy, unpaidPolicy]) {
+      const f = (await t.call("GET", `/api/policies/${p.id}/finance`, { token: manager })).body as PolicyFinanceDto;
+      expect(r.rows.find((x) => x.policyNumber === p.policyNumber)).toMatchObject({
+        amount: f.totals.dueCents,
+        paid: f.totals.paidCents,
+        inCollection: f.totals.inCollectionCents,
+        remaining: f.totals.remainingCents,
+      });
+    }
+    expect(r.totals).toMatchObject({ amount: 500_000, paid: 300_000, remaining: 200_000 });
+    expect(r.subtitle).toContain(ar.reports.filters.client);
+    // No client, nothing to show.
+    const none = await report("client_statement");
+    expect(none.status).toBe(400);
+    expect(none.body.fields.clientId).toBe("required");
+    // Without "payments: view", no statement.
+    const token = await employee("statement-reader", ["reports.view", "clients.view", "policies.view"]);
+    const index = (await t.call("GET", "/api/reports", { token })).body as ReportsIndexDto;
+    expect(index.reports.map((x) => x.code)).not.toContain("client_statement");
+    expect((await report("client_statement", { clientId: client }, token)).status).toBe(403);
   });
 });

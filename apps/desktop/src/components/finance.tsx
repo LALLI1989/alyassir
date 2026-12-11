@@ -15,6 +15,7 @@ import {
 import { Badge, Button, Checkbox, Dialog, DialogContent, DialogFooter, Input, Label, NativeSelect, cn } from "@alyassir/ui";
 import { formatDateTime } from "../lib/format";
 import { api } from "../lib/session";
+import { AgencyHeader, useAgencyLogo, type AgencyLogo } from "./agency";
 import { Field } from "./common";
 import { Code, Money, MoneyInput, formatDay } from "./insurance";
 
@@ -242,7 +243,7 @@ export function FinanceSetupFields({ value, onChange, totalCents, instalmentsAll
 }
 
 /** The receipt itself: shown in the window, and copied alone at the root of the page for printing. */
-function ReceiptSheet({ r, logo, framed }: { r: ReceiptDto; logo: { type: string; dataBase64: string } | undefined; framed: boolean }) {
+function ReceiptSheet({ r, logo, framed }: { r: ReceiptDto; logo: AgencyLogo | undefined; framed: boolean }) {
   const { t, i18n } = useTranslation();
   const s = r.snapshot;
   return (
@@ -250,15 +251,7 @@ function ReceiptSheet({ r, logo, framed }: { r: ReceiptDto; logo: { type: string
       {r.status === "cancelled" && (
         <span className="absolute end-6 top-6 rotate-12 rounded border-2 border-red-600 px-2 text-lg font-bold text-red-600">{t("receipt.cancelled")}</span>
       )}
-      <div className="flex items-start justify-between gap-4 border-b pb-3">
-        <div className="grid gap-0.5">
-          <span className="text-base font-bold">{i18n.language === "fr" ? s.agency.nameFr : s.agency.nameAr}</span>
-          {s.agency.address && <span>{s.agency.address}</span>}
-          {s.agency.phone && <bdi dir="ltr">{s.agency.phone}</bdi>}
-          {s.agency.licenseNumber && <span>{t("receipt.license", { number: s.agency.licenseNumber })}</span>}
-        </div>
-        {logo && <img src={`data:${logo.type};base64,${logo.dataBase64}`} alt="" className="max-h-16" />}
-      </div>
+      <AgencyHeader agency={s.agency} logo={logo} language={i18n.language === "fr" ? "fr" : "ar"} className="border-b pb-3" />
       <div className="flex justify-between">
         <span className="text-base font-semibold">{t(`receipt.titles.${s.title}`, { defaultValue: t("receipt.titles.payment") })}</span>
         <span className="grid text-end">
@@ -322,18 +315,14 @@ function ReceiptSheet({ r, logo, framed }: { r: ReceiptDto; logo: { type: string
 export function ReceiptDialog({ receiptId, onClose }: { receiptId: string | null; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const receipt = useQuery({ queryKey: ["receipt", receiptId], queryFn: () => api<ReceiptDto>("GET", `/api/receipts/${receiptId}`), enabled: Boolean(receiptId) });
-  const logo = useQuery({
-    queryKey: ["settings", "logo", "receipt"],
-    queryFn: () => api<{ type: string; dataBase64: string }>("GET", "/api/settings/agency/logo"),
-    enabled: Boolean(receipt.data?.snapshot.agency.hasLogo),
-  });
+  const logo = useAgencyLogo(Boolean(receipt.data?.snapshot.agency.hasLogo));
   const r = receipt.data;
   return (
     <Dialog open={receiptId !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent closeLabel={t("common.close")} wide>
         {r && (
           <div className="grid gap-4">
-            <ReceiptSheet r={r} logo={logo.data} framed />
+            <ReceiptSheet r={r} logo={logo} framed />
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>{t("common.close")}</Button>
               <Button onClick={() => window.print()}>
@@ -343,7 +332,7 @@ export function ReceiptDialog({ receiptId, onClose }: { receiptId: string | null
             </DialogFooter>
             {createPortal(
               <div className="print-root" aria-hidden="true">
-                <ReceiptSheet r={r} logo={logo.data} framed={false} />
+                <ReceiptSheet r={r} logo={logo} framed={false} />
               </div>,
               document.body,
             )}

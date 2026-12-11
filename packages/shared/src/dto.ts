@@ -56,6 +56,8 @@ export interface AgencySettingsDto {
   address: string;
   phone: string;
   licenseNumber: string;
+  email: string;
+  ice: string;
   idleTimeoutMinutes: number;
   hasLogo: boolean;
   backupDir: string;

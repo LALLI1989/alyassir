@@ -44,6 +44,8 @@ export interface ReportDef {
   statuses?: { prefix: string; values: string[] };
   columns: ColumnDef[];
   query: (q: QueryInput) => SQL;
+  /** One line above the table, from the rows as read (before translation). */
+  summary?: (rows: Record<string, unknown>[], lang: Lang, req: QueryInput["req"]) => string | null;
 }
 
 const CLIENT = sql.raw(`CASE WHEN c.kind = 'company' AND c.company_name IS NOT NULL THEN c.company_name ELSE c.full_name END`);
@@ -126,6 +128,89 @@ export const REPORTS: ReportDef[] = [
         q.req.userId && sql`x.created_by = ${q.req.userId}`,
       ])}
       ORDER BY x.s, x."policyNumber" LIMIT ${q.limit}`,
+  },
+  {
+    // Owner decision 10/12/2026: the periods ending in the chosen days, renewed or not. Renewed as in the
+    // reminders: a later period of the same policy, or a policy that replaces it (policy change, from E+2).
+    // Annulled and cancelled periods are left out. The rate counts only the periods already ended.
+    code: "renewals",
+    allowed: both("policies.view", "clients.view"),
+    filters: ["period", "insurer", "type", "status"],
+    statuses: { prefix: "reports.renewalStatus", values: ["renewed", "not_renewed", "upcoming"] },
+    columns: [
+      { key: "endDate", type: "date" },
+      { key: "policyNumber", type: "code" },
+      { key: "client", type: "text" },
+      { key: "phone", type: "code" },
+      { key: "insurer", type: "text" },
+      { key: "type", type: "text" },
+      { key: "amount", type: "money", total: true },
+      { key: "renewal", type: "text", words: "reports.renewalStatus" },
+    ],
+    query: (q) => sql`
+      SELECT * FROM (
+        SELECT ${DAY("pp.end_date")} AS "endDate", p.policy_number AS "policyNumber", ${CLIENT} AS client, c.phone, i.name AS insurer, t.name AS type,
+          pp.total_amount_cents AS amount,
+          CASE
+            WHEN EXISTS (SELECT 1 FROM policy_periods n WHERE n.policy_id = pp.policy_id AND n.seq > pp.seq)
+              OR EXISTS (SELECT 1 FROM policies r WHERE r.replaces_policy_id = p.id) THEN 'renewed'
+            WHEN pp.end_date < ${q.today}::date THEN 'not_renewed'
+            ELSE 'upcoming'
+          END AS renewal,
+          pp.end_date AS e, p.insurer_id, p.insurance_type_id
+        FROM policy_periods pp JOIN policies p ON p.id = pp.policy_id JOIN clients c ON c.id = p.client_id
+        JOIN insurers i ON i.id = p.insurer_id JOIN insurance_types t ON t.id = p.insurance_type_id
+        WHERE pp.validity_status = 'active'
+      ) x
+      WHERE ${where([
+        between(sql`x.e`, q),
+        q.req.insurerId && sql`x.insurer_id = ${q.req.insurerId}`,
+        q.req.typeId && sql`x.insurance_type_id = ${q.req.typeId}`,
+        q.req.status && sql`x.renewal = ${q.req.status}`,
+      ])}
+      ORDER BY x.e, x."policyNumber" LIMIT ${q.limit}`,
+    summary: (rows, lang, req) => {
+      if (req.status) return null;
+      // Decided: renewed (even before the end) or ended without renewal; the others are left out of the rate.
+      const count = (status: string) => rows.filter((r) => r.renewal === status).length;
+      const renewed = count("renewed");
+      const decided = renewed + count("not_renewed");
+      return decided === 0 ? null : tr(lang, "reports.renewalRate", { renewed, decided, upcoming: count("upcoming"), rate: Math.round((renewed * 100) / decided) });
+    },
+  },
+  {
+    // Owner decision 10/12/2026: the "policies" report summed up by insurer and type, on the same rows (the
+    // periods that start in the chosen days), so the two totals agree. No commission (SPEC 2, 19).
+    code: "production_summary",
+    allowed: both("policies.view"),
+    filters: ["period", "insurer", "origin"],
+    columns: [
+      { key: "insurer", type: "text" },
+      { key: "type", type: "text" },
+      { key: "newIssues", type: "number", total: true },
+      { key: "renewals", type: "number", total: true },
+      { key: "changes", type: "number", total: true },
+      { key: "periods", type: "number", total: true },
+      { key: "stopped", type: "number", total: true },
+      { key: "amount", type: "money", total: true },
+    ],
+    query: (q) => sql`
+      SELECT i.name AS insurer, t.name AS type,
+        count(*) FILTER (WHERE pp.operation = 'new_issue')::int AS "newIssues",
+        count(*) FILTER (WHERE pp.operation = 'renewal')::int AS renewals,
+        count(*) FILTER (WHERE pp.operation = 'policy_change')::int AS changes,
+        count(*)::int AS periods,
+        count(*) FILTER (WHERE pp.validity_status <> 'active')::int AS stopped,
+        sum(pp.total_amount_cents)::bigint AS amount
+      FROM policy_periods pp JOIN policies p ON p.id = pp.policy_id
+      JOIN insurers i ON i.id = p.insurer_id JOIN insurance_types t ON t.id = p.insurance_type_id
+      WHERE ${where([
+        origin("pp.is_historical", q),
+        between(sql`pp.start_date`, q),
+        q.req.insurerId && sql`p.insurer_id = ${q.req.insurerId}`,
+      ])}
+      GROUP BY i.name, t.name
+      ORDER BY i.name, t.name LIMIT ${q.limit}`,
   },
   {
     code: "payments",
@@ -212,6 +297,42 @@ export const REPORTS: ReportDef[] = [
         ])}
         ORDER BY x.d, x.client LIMIT ${q.limit}`;
     },
+  },
+  {
+    // Owner decision 10/12/2026: one client's policies, each period, with what was due, paid, in collection and
+    // still owed, as on the policy's page (finance.service periodFacts). Every debt belongs to a period. The
+    // policies whose debt the client answers for are not here: they stay their holders' debts (03/12/2026).
+    code: "client_statement",
+    allowed: (v) => v.can("reports.view") && v.can("clients.view") && v.can("payments.view"),
+    filters: ["client"],
+    columns: [
+      { key: "policyNumber", type: "code" },
+      { key: "insurer", type: "text" },
+      { key: "type", type: "text" },
+      { key: "startDate", type: "date" },
+      { key: "endDate", type: "date" },
+      { key: "validity", type: "text", words: "policies.validities" },
+      { key: "amount", type: "money", total: true },
+      { key: "paid", type: "money", total: true },
+      { key: "inCollection", type: "money", total: true },
+      { key: "remaining", type: "money", total: true },
+    ],
+    query: (q) => sql`
+      SELECT x.*, x.paid + x."inCollection" + x.remaining AS amount FROM (
+        SELECT p.policy_number AS "policyNumber", i.name AS insurer, t.name AS type,
+          ${DAY("pp.start_date")} AS "startDate", ${DAY("pp.end_date")} AS "endDate",
+          CASE WHEN pp.validity_status <> 'active' THEN pp.validity_status WHEN pp.end_date < ${q.today}::date THEN 'expired' ELSE 'active' END AS validity,
+          greatest(0, coalesce((SELECT sum(pm.amount_cents) FROM payments pm WHERE pm.period_id = pp.id AND pm.status IN ('collected', 'confirmed')), 0)
+            - coalesce((SELECT sum(rf.amount_cents) FROM refunds rf WHERE rf.period_id = pp.id), 0)) AS paid,
+          coalesce((SELECT sum(pm.amount_cents) FROM payments pm WHERE pm.period_id = pp.id AND pm.status = 'in_collection'), 0) AS "inCollection",
+          coalesce((SELECT sum(ins.amount_cents - ins.paid_cents) FROM installments ins WHERE ins.period_id = pp.id AND ins.status IN ('pending', 'partial')), 0)
+            + coalesce((SELECT sum(d.amount_cents - d.paid_cents - d.written_off_cents) FROM debts d WHERE d.period_id = pp.id AND d.status = 'open'), 0) AS remaining,
+          pp.start_date AS s
+        FROM policy_periods pp JOIN policies p ON p.id = pp.policy_id
+        JOIN insurers i ON i.id = p.insurer_id JOIN insurance_types t ON t.id = p.insurance_type_id
+        WHERE p.client_id = ${q.req.clientId ?? null}::uuid
+      ) x
+      ORDER BY x.s, x."policyNumber" LIMIT ${q.limit}`,
   },
   {
     code: "accounts",

@@ -176,7 +176,8 @@ export interface ReceiptDto {
   issuedAt: string;
   amountCents: number;
   snapshot: {
-    agency: { nameAr: string; nameFr: string; address: string; phone: string; licenseNumber: string; hasLogo: boolean };
+    /** email and ice since 10/12/2026: absent from the receipts issued before. */
+    agency: { nameAr: string; nameFr: string; address: string; phone: string; email?: string; licenseNumber: string; ice?: string; hasLogo: boolean };
     client: { name: string; idType: string; idNumber: string };
     policy: { number: string; insurer: string; type: string } | null;
     title: string;

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { asc, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql } from "drizzle-orm";
 import { schema } from "@alyassir/db";
 import { businessDay, canSeeSafeAndBank, periodRange } from "@alyassir/domain";
 import {
@@ -15,7 +15,7 @@ import type { AuthUser } from "../common/context";
 import { ApiException } from "../common/errors";
 import { DatabaseService } from "../database.service";
 import { REPORTS, visibleAccounts, type ReportDef, type Visibility } from "./definitions";
-import { toExcel } from "./excel";
+import { agencyLines, toExcel, type ExcelAgency } from "./excel";
 import { tr, word, type Lang } from "./texts";
 
 type Row = Record<string, unknown>;
@@ -81,6 +81,8 @@ export class ReportsService {
 
   async run(user: AuthUser, code: string, req: ReportRequest): Promise<ReportDto> {
     const def = this.def(user, code);
+    // The statement is one client's (10/12/2026): no client, nothing to show.
+    if (def.filters.includes("client") && !req.clientId) throw new ApiException("VALIDATION", { fields: { clientId: "required" } });
     const lang: Lang = req.language;
     const today = businessDay(new Date());
     const period = periodRange("month", today);
@@ -108,6 +110,7 @@ export class ReportsService {
       code: def.code,
       title: tr(lang, `reports.titles.${def.code}`),
       subtitle: await this.subtitle(def, full, lang),
+      summary: def.summary ? def.summary(raw, lang, full) : null,
       columns: def.columns.map((c) => ({ key: c.key, label: tr(lang, `reports.columns.${c.key}`), type: c.type })),
       rows,
       totals,
@@ -119,7 +122,14 @@ export class ReportsService {
   async excel(user: AuthUser, code: ReportCode, req: ReportRequest): Promise<ExcelFileDto> {
     const report = await this.run(user, code, req);
     const stamp = businessDay(new Date());
-    return { fileName: `${code}-${stamp}.xlsx`, dataBase64: (await toExcel(report, req.language)).toString("base64") };
+    return { fileName: `${code}-${stamp}.xlsx`, dataBase64: (await toExcel(report, req.language, await this.agency(req.language))).toString("base64") };
+  }
+
+  /** The agency's header for the Excel file (10/12/2026): the settings as they are now. */
+  private async agency(lang: Lang): Promise<ExcelAgency | null> {
+    const [a] = await this.database.db.select().from(schema.agencySettings).where(eq(schema.agencySettings.id, 1));
+    if (!a) return null;
+    return { lines: agencyLines(a, lang), logo: a.logo && a.logoType ? { data: a.logo, type: a.logoType } : null };
   }
 
   /** The filters applied, written out for the header of the printed report and of the Excel file. */
@@ -139,6 +149,12 @@ export class ReportsService {
     if (req.origin && def.filters.includes("origin")) parts.push(`${tr(lang, "reports.filters.origin")}: ${word(lang, "reports.origins", req.origin)}`);
     if (def.filters.includes("commission")) parts.push(`${tr(lang, "reports.filters.commission")}: ${word(lang, "reports.commissionModes", req.commission ?? "computed")}`);
     if (req.responsibleClientId && def.filters.includes("responsible")) parts.push(`${tr(lang, "reports.filters.responsible")}: ${await name("clients", "full_name", req.responsibleClientId)}`);
+    if (req.clientId && def.filters.includes("client")) {
+      const res = await this.database.db.execute<{ n: string; id_number: string }>(sql`
+        SELECT CASE WHEN kind = 'company' AND company_name IS NOT NULL THEN company_name ELSE full_name END AS n, id_number FROM clients WHERE id = ${req.clientId}`);
+      const c = res.rows[0];
+      if (c) parts.push(`${tr(lang, "reports.filters.client")}: ${c.n} (${c.id_number})`);
+    }
     return parts.join(" · ");
   }
 }

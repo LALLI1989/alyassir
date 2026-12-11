@@ -129,6 +129,24 @@ describe("agency settings", () => {
     expect(bad.body.fields.idleTimeoutMinutes).toBe("idle_range");
   });
 
+  it("the e-mail and the ICE (10/12/2026): optional, checked, kept in the audit log", async () => {
+    const current = (await t.call("GET", "/api/settings/agency", { token: managerToken })).body;
+    expect(current).toMatchObject({ email: "", ice: "" });
+    const body = { version: current.version, nameAr: current.nameAr, nameFr: current.nameFr, address: "", phone: "", licenseNumber: "", idleTimeoutMinutes: 30 };
+    const wrong = await t.call("PUT", "/api/settings/agency", { token: managerToken, body: { ...body, email: "contact@agence", ice: "12345" } });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.fields).toMatchObject({ email: "email_format", ice: "ice_format" });
+    const ok = await t.call("PUT", "/api/settings/agency", { token: managerToken, body: { ...body, email: " contact@alyassir.ma ", ice: "001 234 567 000 089" } });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ email: "contact@alyassir.ma", ice: "001234567000089" });
+    const audit = (await t.call("GET", "/api/audit?action=settings.update", { token: managerToken })).body;
+    const last = audit.items.find((x: { action: string }) => x.action === "settings.update");
+    expect(last.after).toMatchObject({ email: "contact@alyassir.ma", ice: "001234567000089" });
+    // Both may be emptied again.
+    const cleared = await t.call("PUT", "/api/settings/agency", { token: managerToken, body: { ...body, version: ok.body.version, email: "", ice: "" } });
+    expect(cleared.body).toMatchObject({ email: "", ice: "" });
+  });
+
   it("accepts one PNG/JPEG logo up to 500 KB and refuses anything else", async () => {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100)]);
     const version = (await t.call("GET", "/api/settings/agency", { token: managerToken })).body.version;

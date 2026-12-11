@@ -8,8 +8,13 @@ import { isIsoDate } from "./insurance";
 
 export const REPORT_CODES = [
   "policies",
+  // Owner decision 10/12/2026: renewals, and the production summed up by insurer and type.
+  "renewals",
+  "production_summary",
   "payments",
   "dues",
+  // Owner decision 10/12/2026: one client's statement, to print and give.
+  "client_statement",
   "accounts",
   "movements",
   "insurer_withdrawals",
@@ -31,7 +36,7 @@ export const REPORT_CODES = [
 export type ReportCode = (typeof REPORT_CODES)[number];
 
 /** Filters a report may offer (the screen shows only the ones the report uses). */
-export const REPORT_FILTERS = ["period", "insurer", "type", "status", "user", "account", "method", "origin", "responsible", "commission"] as const;
+export const REPORT_FILTERS = ["period", "insurer", "type", "status", "user", "account", "method", "origin", "responsible", "commission", "client"] as const;
 
 /** The commission column of the production register: computed from the type's rate, or left empty to write by hand. */
 export const COMMISSION_MODES = ["computed", "empty"] as const;
@@ -60,6 +65,8 @@ export const reportRequestSchema = z
     responsibleClientId: uuid.optional(),
     /** The production register: computed (the default) or empty commission column. */
     commission: z.enum(COMMISSION_MODES).optional(),
+    /** The client of the statement (10/12/2026). */
+    clientId: uuid.optional(),
   })
   .superRefine((v, ctx) => {
     if (v.from && v.to && v.from > v.to) ctx.addIssue({ code: "custom", message: "end_before_start", path: ["to"] });
@@ -82,6 +89,8 @@ export interface ReportDto {
   title: string;
   /** The filters applied, written out (for the printed header). */
   subtitle: string;
+  /** One line above the table, when the report has one (the renewal rate, 10/12/2026). */
+  summary: string | null;
   columns: ReportColumn[];
   rows: Record<string, string | number | null>[];
   /** Sums of the money (and number) columns that have a total. */

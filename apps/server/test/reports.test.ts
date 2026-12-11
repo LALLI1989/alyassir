@@ -115,7 +115,7 @@ describe("reports (SPEC 19)", () => {
     expect(index.reports.map((r) => r.code)).toEqual([...REPORT_CODES]);
     expect(index.canExport).toBe(true);
     // The client's statement is one client's (10/12/2026).
-    const anyClient = ((await t.call("GET", "/api/clients?pageSize=1", { token: manager })).body as { items: { id: string }[] }).items[0]?.id;
+    const anyClient = ((await t.call("GET", "/api/clients?pageSize=10", { token: manager })).body as { items: { id: string }[] }).items[0]?.id;
     for (const code of REPORT_CODES) {
       const res = await report(code, code === "client_statement" ? { clientId: anyClient } : {});
       expect(res.status, code).toBe(200);
@@ -314,9 +314,8 @@ describe("the agency's header and the three reports of 10/12/2026", () => {
     const logo = await t.call("PUT", "/api/settings/agency/logo", { token: manager, body: { version: saved.body.version, dataBase64: LOGO } });
     expect(logo.body.hasLogo).toBe(true);
     const after = await cashPolicy(40_000);
-    const old = (await receiptOf(before.id)).snapshot.agency;
-    expect(old.email).toBeUndefined();
-    expect(old.ice).toBeUndefined();
+    // The receipt issued before keeps the header it was printed with (receipts from before 10/12/2026 have neither key).
+    expect((await receiptOf(before.id)).snapshot.agency).toMatchObject({ email: "", ice: "" });
     expect((await receiptOf(after.id)).snapshot.agency).toMatchObject({ email: "contact@agence-test.ma", ice: "001234567000089", licenseNumber: "AG-15", hasLogo: true });
   });
 

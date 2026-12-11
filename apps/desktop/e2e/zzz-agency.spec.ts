@@ -43,25 +43,7 @@ test("the agency's whole header on a receipt and on printed reports; renewals, s
   const logo = await request.put(`${API}/api/settings/agency/logo`, { headers: auth, data: { version: settings.version, dataBase64: LOGO } });
   expect(logo.ok(), await logo.text()).toBe(true);
 
-  // The manager types the address, phone, e-mail, licence and ICE.
-  await signIn(page);
-  await page.getByRole("button", { name: ar.shell.settings, exact: true }).click();
-  const form = page.locator("form", { has: page.locator("#email") });
-  await form.locator("#address").fill("12 شارع الزرقطوني، الدار البيضاء");
-  await form.locator("#phone").fill("0522112233");
-  await form.locator("#email").fill("contact@agence");
-  await form.locator("#licenseNumber").fill("AG-2026-15");
-  await form.locator("#ice").fill("12345");
-  await form.getByRole("button", { name: ar.common.save, exact: true }).click();
-  await expect(form.getByText(ar.errors.fields.email_format)).toBeVisible();
-  await expect(form.getByText(ar.errors.fields.ice_format)).toBeVisible();
-  await form.locator("#email").fill("contact@alyassir.ma");
-  await form.locator("#ice").fill("001 234 567 000 089");
-  await form.getByRole("button", { name: ar.common.save, exact: true }).click();
-  await expect(form.getByText(ar.common.saved)).toBeVisible();
-  await expect(form.locator("#ice")).toHaveValue("001234567000089");
-
-  // A client with a policy renewed at once and a cheque: a new receipt.
+  // A client with a policy renewed at once (all through the API: signing in on the page ends this session).
   const catalog = await (await request.get(`${API}/api/insurance/catalog`, { headers: auth })).json();
   const type = catalog.types.find((x: { name: string }) => x.name === "Assurance moto").id as string;
   const duration = catalog.durations.find((d: { months: number }) => d.months === 1).id as string;
@@ -82,18 +64,39 @@ test("the agency's whole header on a receipt and on printed reports; renewals, s
     data: { idempotencyKey: crypto.randomUUID(), coverageDurationId: duration, totalAmountCents: 90_000, certificates: [{ vehicleId: vehicle.id, certificateNumber: "ATT-ENT-002" }] },
   });
   expect(renewed.ok(), await renewed.text()).toBe(true);
-  const paid = await request.post(`${API}/api/policies/${policy.id}/payments`, {
-    headers: auth,
-    data: { idempotencyKey: crypto.randomUUID(), method: "cheque", amountCents: 50_000, cheque: { number: "4400111", bank: "CIH", drawerName: "Salma ENTETE", dueDate: shift(today, 5) } },
-  });
-  expect(paid.ok(), await paid.text()).toBe(true);
 
-  // The receipt: logo, name, address, phone and e-mail, licence and ICE.
+  // The manager types the address, phone, e-mail, licence and ICE.
+  await signIn(page);
+  await page.getByRole("button", { name: ar.shell.settings, exact: true }).click();
+  const form = page.locator("form", { has: page.locator("#email") });
+  await form.locator("#address").fill("12 شارع الزرقطوني، الدار البيضاء");
+  await form.locator("#phone").fill("0522112233");
+  await form.locator("#email").fill("contact@agence");
+  await form.locator("#licenseNumber").fill("AG-2026-15");
+  await form.locator("#ice").fill("12345");
+  await form.getByRole("button", { name: ar.common.save, exact: true }).click();
+  await expect(form.getByText(ar.errors.fields.email_format)).toBeVisible();
+  await expect(form.getByText(ar.errors.fields.ice_format)).toBeVisible();
+  await form.locator("#email").fill("contact@alyassir.ma");
+  await form.locator("#ice").fill("001 234 567 000 089");
+  await form.getByRole("button", { name: ar.common.save, exact: true }).click();
+  await expect(form.getByText(ar.common.saved)).toBeVisible();
+  await expect(form.locator("#ice")).toHaveValue("001234567000089");
+
+  // A cheque of 500 MAD: its new receipt shows logo, name, address, phone and e-mail, licence and ICE.
   await page.getByRole("button", { name: ar.modules.policies, exact: true }).click();
   await page.getByLabel(ar.common.search).fill("POL-ENT-001");
   await page.getByRole("row", { name: /POL-ENT-001/ }).getByRole("button", { name: ar.common.open }).click();
   await expect(page.getByRole("heading", { name: /POL-ENT-001/ })).toBeVisible();
-  await page.getByTestId("receipts").getByRole("button", { name: ar.receipt.open }).first().click();
+  await page.getByRole("button", { name: ar.finance.record }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(ar.finance.method).selectOption("cheque");
+  await dialog.getByLabel(ar.finance.amount, { exact: true }).fill("500");
+  await dialog.getByLabel(ar.finance.chequeNumber).fill("4400111");
+  await dialog.getByLabel(ar.finance.bank).fill("CIH");
+  await dialog.getByLabel(ar.finance.drawerName).fill("Salma ENTETE");
+  await dialog.getByLabel(ar.finance.chequeDue).fill(shift(today, 5));
+  await dialog.getByRole("button", { name: ar.common.confirm }).click();
   const receipt = page.getByTestId("receipt");
   const header = receipt.getByTestId("agency-header");
   await expect(header).toContainText("12 شارع الزرقطوني، الدار البيضاء");

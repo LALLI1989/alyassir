@@ -153,8 +153,13 @@ describe("the production register (ACAPS)", () => {
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(Buffer.from(file.dataBase64, "base64") as unknown as ArrayBuffer);
     const sheet = book.worksheets[0];
-    expect(sheet?.getCell(1, 1).value).toBe(fr.reports.titles.production_register);
-    const header = (sheet?.getRow(4).values as unknown[]).slice(1);
+    // The agency's header comes first (10/12/2026): the title and the column names are found.
+    const rowOf = (value: unknown) => {
+      for (let i = 1; i <= (sheet?.rowCount ?? 0); i++) if ((sheet?.getRow(i).values as unknown[]).includes(value)) return i;
+      return -1;
+    };
+    expect(rowOf(fr.reports.titles.production_register)).toBeGreaterThan(0);
+    const header = (sheet?.getRow(rowOf(fr.reports.columns.opDate)).values as unknown[]).slice(1);
     const screen = ((await report("production_register", { language: "fr" })).body as ReportDto).columns.map((c) => c.label);
     expect(header).toEqual(screen);
   });

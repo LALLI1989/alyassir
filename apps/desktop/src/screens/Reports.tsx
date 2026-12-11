@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   COMMISSION_MODES,
   type AgencySettingsDto,
+  type ClientFileDto,
   type ExcelFileDto,
   type ReportCode,
   type ReportColumn,
@@ -15,11 +16,14 @@ import {
 } from "@alyassir/shared";
 import { Alert, Button, Card, CardContent, Input, Label, NativeSelect, Table, TBody, Td, Th, THead, Tr } from "@alyassir/ui";
 import { adapter, asClientError } from "../adapters";
+import { AgencyHeader, useAgencyLogo } from "../components/agency";
 import { PageHeader } from "../components/common";
 import { Code, Money, formatDay } from "../components/insurance";
 import { ErrorMessage } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { api } from "../lib/session";
+import { clientDisplayName } from "./Clients";
+import { ClientPicker } from "./Policies";
 
 type Filters = Omit<ReportRequest, "language">;
 
@@ -85,12 +89,32 @@ function Select({ id, label, value, onChange, children }: { id: string; label: s
   );
 }
 
+/** The client of the statement (10/12/2026): found with the search of the policies, without "add a client". */
+function ClientFilter({ value, onChange }: { value: string | undefined; onChange: (id: string | undefined) => void }) {
+  const { t } = useTranslation();
+  const chosen = useQuery({ queryKey: ["client", value], queryFn: () => api<ClientFileDto>("GET", `/api/clients/${value}`), enabled: Boolean(value) });
+  return (
+    <div className="grid w-full gap-1" data-testid="report-client">
+      <span className="text-sm font-medium">{t("reports.filters.client")}</span>
+      {value && chosen.data ? (
+        <div className="flex max-w-md items-center justify-between gap-2 rounded-md border p-2">
+          <span dir="auto">{clientDisplayName(chosen.data.client)}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => onChange(undefined)}>{t("reports.changeClient")}</Button>
+        </div>
+      ) : (
+        <ClientPicker allowAdd={false} onPick={(id) => onChange(id)} />
+      )}
+    </div>
+  );
+}
+
 /** Reports (SPEC 19): choose, filter, show with totals; print to PDF (A4 landscape) or save as Excel. */
 export function Reports() {
   const { t, i18n } = useTranslation();
   const language = i18n.language === "fr" ? "fr" : "ar";
   const index = useQuery({ queryKey: ["reports"], queryFn: () => api<ReportsIndexDto>("GET", "/api/reports") });
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<AgencySettingsDto>("GET", "/api/settings/agency") }).data;
+  const logo = useAgencyLogo(Boolean(settings?.hasLogo));
   const [code, setCode] = useState<ReportCode | "">("");
   const [filters, setFilters] = useState<Filters>({});
   const [saved, setSaved] = useState<string | null>(null);
@@ -114,6 +138,7 @@ export function Reports() {
       ...(has("origin") && filters.origin ? { origin: filters.origin } : {}),
       ...(has("responsible") && filters.responsibleClientId ? { responsibleClientId: filters.responsibleClientId } : {}),
       ...(has("commission") ? { commission: filters.commission ?? "computed" } : {}),
+      ...(has("client") && filters.clientId ? { clientId: filters.clientId } : {}),
     };
   };
   const run = useMutation({ mutationFn: () => api<ReportDto>("POST", `/api/reports/${code}`, body()) });
@@ -125,7 +150,6 @@ export function Reports() {
     onSuccess: (where) => setSaved(where),
   });
   const report = run.data && run.data.code === code ? run.data : null;
-  const agency = settings ? (language === "fr" ? settings.nameFr : settings.nameAr) : "";
 
   return (
     <div className="grid gap-5">
@@ -215,7 +239,8 @@ export function Reports() {
                   </NativeSelect>
                 </div>
               )}
-              <Button onClick={() => { setSaved(null); run.mutate(); }} disabled={run.isPending}>
+              {has("client") && <ClientFilter value={filters.clientId} onChange={(id) => set({ clientId: id })} />}
+              <Button onClick={() => { setSaved(null); run.mutate(); }} disabled={run.isPending || (has("client") && !filters.clientId)}>
                 {t("reports.show")}
               </Button>
             </div>
@@ -231,6 +256,7 @@ export function Reports() {
               <div>
                 <h2 className="text-lg font-bold">{report.title}</h2>
                 <p className="text-sm text-muted-foreground">{report.subtitle}</p>
+                {report.summary && <p className="text-sm font-semibold" data-testid="report-summary">{report.summary}</p>}
                 <p className="text-xs text-muted-foreground">{t("common.rows", { count: report.rows.length })}</p>
               </div>
               {data?.canExport && (
@@ -255,9 +281,10 @@ export function Reports() {
       {report &&
         createPortal(
           <div className="print-root report-print" aria-hidden="true" dir={language === "ar" ? "rtl" : "ltr"}>
-            <p style={{ fontWeight: 700, fontSize: "13pt" }}>{agency}</p>
+            {settings && <AgencyHeader agency={settings} logo={logo} language={language} className="mb-2 border-b pb-2 text-[9pt]" />}
             <p style={{ fontWeight: 700, fontSize: "12pt" }}>{report.title}</p>
             <p style={{ fontSize: "9pt" }}>{report.subtitle}</p>
+            {report.summary && <p style={{ fontWeight: 700, fontSize: "9pt" }}>{report.summary}</p>}
             <p style={{ fontSize: "8pt", marginBottom: "4mm" }}>{t("reports.printedAt", { time: formatDateTime(report.generatedAt) })}</p>
             <ReportTable report={report} plain />
           </div>,

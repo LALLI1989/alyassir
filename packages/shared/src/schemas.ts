@@ -78,6 +78,16 @@ export const agencySettingsSchema = z.object({
   address: trimmed(300).default(""),
   phone: trimmed(40).default(""),
   licenseNumber: trimmed(60).default(""),
+  /** Optional (10/12/2026): empty, or one e-mail address. */
+  email: trimmed(150)
+    .refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v), "email_format")
+    .default(""),
+  /** Optional (10/12/2026): the ICE, 15 digits (spaces are dropped). */
+  ice: z
+    .string()
+    .transform((v) => v.replace(/\s+/g, ""))
+    .refine((v) => /^(\d{15})?$/.test(v), "ice_format")
+    .default(""),
   idleTimeoutMinutes: z.number().int().min(MIN_IDLE_MINUTES, "idle_range").max(MAX_IDLE_MINUTES, "idle_range"),
 });
 export type AgencySettingsInput = z.infer<typeof agencySettingsSchema>;

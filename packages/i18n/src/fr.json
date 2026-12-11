@@ -497,7 +497,10 @@
     "logoHint": "Une seule image PNG ou JPEG, de 500 Ko au maximum. Utilisée pour l'impression.",
     "logoChoose": "Choisir une image",
     "logoRemove": "Supprimer le logo",
-    "noLogo": "Aucun logo."
+    "noLogo": "Aucun logo.",
+    "email": "Adresse e-mail",
+    "ice": "Identifiant commun de l'entreprise (ICE)",
+    "iceHint": "15 chiffres, comme sur les documents officiels de l'agence. Il figure avec l'e-mail sur les reçus et les rapports."
   },
   "account": {
     "title": "Mon compte",
@@ -703,7 +706,9 @@
       "instalment_closed": "Seules les échéances non réglées se corrigent.",
       "rate_range": "Un taux entre 0 et 100, avec deux décimales au plus.",
       "settlement_before_declaration": "La date du règlement est antérieure à la déclaration.",
-      "address_format": "Adresse incorrecte. Exemple : 192.168.1.50:8080"
+      "address_format": "Adresse incorrecte. Exemple : 192.168.1.50:8080",
+      "email_format": "Saisissez une adresse e-mail valide, par exemple contact@agence.ma.",
+      "ice_format": "L'ICE compte 15 chiffres."
     }
   },
   "money": {
@@ -1177,7 +1182,8 @@
       "transferDate": "Date du virement",
       "vehicle": "Véhicule",
       "writtenOff": "Impayé annulé"
-    }
+    },
+    "ice": "ICE : {{number}}"
   },
   "drawer": {
     "title": "Clôture de caisse",
@@ -1511,7 +1517,8 @@
       "method": "Moyen de paiement",
       "origin": "Origine",
       "responsible": "Responsable de l'impayé",
-      "commission": "Colonne commission"
+      "commission": "Colonne commission",
+      "client": "Client"
     },
     "dueStatus": {
       "open": "Non réglé",
@@ -1553,7 +1560,10 @@
       "messages": "Messages et demandes de modification",
       "insurer_remittance": "Polices et paiements aux compagnies",
       "production_register": "Registre des actes de production",
-      "claims_register": "Registre des sinistres, règlements et recours"
+      "claims_register": "Registre des sinistres, règlements et recours",
+      "renewals": "Renouvellements",
+      "production_summary": "Synthèse de la production par compagnie et par type",
+      "client_statement": "Relevé de compte client"
     },
     "columns": {
       "accidentDate": "Date de l'accident",
@@ -1652,7 +1662,13 @@
       "settlementAmount": "Montant du règlement",
       "settlementDate": "Date du règlement",
       "recourse": "Montant des recours",
-      "remarks": "Observations"
+      "remarks": "Observations",
+      "renewal": "Renouvellement",
+      "newIssues": "Nouvelles souscriptions",
+      "renewals": "Renouvellements",
+      "changes": "Changements de police",
+      "stopped": "Dont annulées ou résiliées",
+      "inCollection": "En cours d'encaissement"
     },
     "origins": {
       "historical": "Saisie de l'historique",
@@ -1670,7 +1686,14 @@
       "new": "Affaire nouvelle",
       "renewal": "Affaire renouvelée",
       "avenant": "Avenant"
-    }
+    },
+    "renewalStatus": {
+      "renewed": "Renouvelée",
+      "not_renewed": "Non renouvelée",
+      "upcoming": "Pas encore échue"
+    },
+    "renewalRate": "Taux de renouvellement : {{rate}} % ({{renewed}} sur {{decided}}), sans compter {{upcoming}} pas encore échues ni renouvelées.",
+    "changeClient": "Changer de client"
   },
   "backups": {
     "title": "Sauvegardes",

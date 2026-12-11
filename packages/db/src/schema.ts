@@ -168,6 +168,9 @@ export const agencySettings = pgTable("agency_settings", {
   address: text("address").notNull(),
   phone: text("phone").notNull(),
   licenseNumber: text("license_number").notNull(),
+  /** E-mail and ICE of the agency (10/12/2026): optional, on its printed header. */
+  email: text("email").notNull().default(""),
+  ice: text("ice").notNull().default(""),
   logo: bytea("logo"),
   logoType: text("logo_type").$type<"image/png" | "image/jpeg">(),
   idleTimeoutMinutes: integer("idle_timeout_minutes").notNull(),

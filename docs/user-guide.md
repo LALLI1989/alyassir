@@ -89,6 +89,11 @@
   - البوليصة المسدَّدة لا تظهر مرة أخرى. وإن سجّلتَ «حركة عكسية» للتحويل عادت بوالصه «غير مسدَّدة».
   - في صفحة البوليصة سطر «الدفع للشركة» لكل فترة، وفي «التقارير» تقرير «البوالص والدفع للشركات» (مسدَّدة / غير مسدَّدة).
 - «الرئيسية» و«التقارير» (PDF و Excel) و«سجل التدقيق».
+- **رأس الوكالة:** في «إعدادات الوكالة» اكتب العنوان والهاتف و**البريد الإلكتروني** ورقم الرخصة و**التعريف الموحد للمقاولة** (15 رقمًا)، ثم «حفظ»، وأضف الشعار. تظهر كلها في الوصولات الجديدة وفي كل تقرير مطبوع وكل ملف Excel. الخانة الفارغة لا تظهر.
+- **تقارير جديدة في «التقارير»:**
+  - **«التجديدات»:** اختر الفترة فتظهر البوليصات التي تنتهي فيها: «تجدّدت» أو «لم تتجدّد» أو «لم تنتهِ بعد»، مع هاتف العميل لتتصل بمن لم يجدّد، ونسبة التجديد فوق الجدول.
+  - **«ملخص الإنتاج حسب الشركة والنوع»:** لكل شركة ونوع عدد الإصدارات والتجديدات وتغييرات البوليصة ومجموع الأقساط.
+  - **«كشف حساب العميل»:** ابحث عن العميل باسمه أو هاتفه أو هويته واختره، ثم «عرض»، ثم «طباعة» لتسلّمه الكشف.
 - **الرسائل القصيرة (تيليفون الوكالة):** في «إعدادات الوكالة» ← «الرسائل القصيرة».
   1. تيليفون أندرويد فيه شريحة الوكالة وباقة رسائل، يبقى في الوكالة مشحونًا ومتصلًا بويفي الوكالة نفسه الذي عليه الخادم.
   2. نزّل فيه ملف تطبيق «SMS Gateway for Android» من صفحة إصداراته الرسمية وحدها (`github.com/capcom6/android-sms-gateway/releases`)، النسخة العادية لا «Insecure». اسمح بالتثبيت من «مصادر غير معروفة»، ثم افتح الملف وثبّته، واقبل صلاحية الرسائل. لا تنزّله من موقع آخر.
@@ -224,6 +229,11 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   - Une police réglée ne s'affiche plus. Après un « Mouvement inverse » du virement, ses polices redeviennent « Non réglée ».
   - Sur la page de la police, une colonne « Paiement à la compagnie » par période ; dans « Rapports », le rapport « Polices et paiements aux compagnies » (réglées / non réglées).
 - « Accueil », « Rapports » (PDF et Excel) et « Journal d'audit ».
+- **En-tête de l'agence** : dans « Paramètres de l'agence », saisissez l'adresse, le téléphone, l'**adresse e-mail**, le numéro d'agrément et l'**ICE** (15 chiffres), puis « Enregistrer », et ajoutez le logo. Tout figure sur les nouveaux reçus, sur chaque rapport imprimé et dans chaque fichier Excel. Une case vide n'apparaît pas.
+- **Nouveaux rapports dans « Rapports »** :
+  - **« Renouvellements »** : choisissez la période ; les polices qui y arrivent à échéance sont « Renouvelée », « Non renouvelée » ou « Pas encore échue », avec le téléphone du client pour rappeler ceux qui n'ont pas renouvelé, et le taux de renouvellement au-dessus du tableau ;
+  - **« Synthèse de la production par compagnie et par type »** : pour chaque compagnie et type, le nombre de nouvelles souscriptions, de renouvellements et de changements de police, et le total des primes ;
+  - **« Relevé de compte client »** : cherchez le client par son nom, son téléphone ou sa pièce d'identité, choisissez-le, puis « Afficher » et « Imprimer » pour lui remettre son relevé.
 - **SMS (téléphone de l'agence)** : dans « Paramètres de l'agence » ← « SMS ».
   1. Un téléphone Android avec la carte SIM de l'agence et un forfait SMS reste à l'agence, chargé et connecté au même Wi-Fi que le serveur.
   2. Téléchargez le fichier de l'application « SMS Gateway for Android » depuis sa page officielle des versions seulement (`github.com/capcom6/android-sms-gateway/releases`), la version normale et non « Insecure ». Autorisez l'installation depuis des « sources inconnues », ouvrez le fichier pour l'installer et acceptez l'accès aux SMS. Ne le téléchargez pas d'un autre site.

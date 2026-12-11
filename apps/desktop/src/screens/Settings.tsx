@@ -126,7 +126,11 @@ export function Settings() {
             <Field id="address" label={t("settings.address")} error={err("address")}><Input id="address" value={form.address} onChange={set("address")} /></Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="phone" label={t("settings.phone")} error={err("phone")}><Input id="phone" dir="ltr" value={form.phone} onChange={set("phone")} /></Field>
+              <Field id="email" label={`${t("settings.email")} ${t("common.optional")}`} error={err("email")}><Input id="email" dir="ltr" inputMode="email" value={form.email} onChange={set("email")} /></Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field id="licenseNumber" label={t("settings.licenseNumber")} error={err("licenseNumber")}><Input id="licenseNumber" dir="ltr" value={form.licenseNumber} onChange={set("licenseNumber")} /></Field>
+              <Field id="ice" label={`${t("settings.ice")} ${t("common.optional")}`} hint={t("settings.iceHint")} error={err("ice")}><Input id="ice" dir="ltr" inputMode="numeric" value={form.ice} onChange={set("ice")} /></Field>
             </div>
             <Field id="idle" label={t("settings.idleTimeout")} hint={t("settings.idleTimeoutHint")} error={err("idleTimeoutMinutes")}>
               <Input id="idle" type="number" min={5} max={480} dir="ltr" className="w-32" value={form.idleTimeoutMinutes} onChange={set("idleTimeoutMinutes")} />

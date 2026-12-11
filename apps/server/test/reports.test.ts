@@ -395,22 +395,39 @@ describe("the agency's header and the three reports of 10/12/2026", () => {
     expect(sum.columns.map((c) => c.key)).not.toContain("commission");
   });
 
-  it("client statement: each policy of one client, due, paid and owed as on the policy's page", async () => {
+  it("client statement: each period of one client's policies, due, paid, in collection and owed", async () => {
     const client = await createClient(t, manager);
     const paidPolicy = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], { totalAmountCents: 300_000, finance: { payments: [{ method: "cash", amountCents: 300_000 }] } });
-    const unpaidPolicy = await mustCreatePolicy(t, manager, s, client, [await createVehicle(t, manager, client)], { totalAmountCents: 200_000 });
-    const r = (await report("client_statement", { clientId: client })).body as ReportDto;
-    expect(r.rows).toHaveLength(2);
+    const vehicle = await createVehicle(t, manager, client);
+    const unpaidPolicy = await mustCreatePolicy(t, manager, s, client, [vehicle], { totalAmountCents: 200_000 });
+    const first = (await report("client_statement", { clientId: client })).body as ReportDto;
+    expect(first.rows).toHaveLength(2);
     for (const p of [paidPolicy, unpaidPolicy]) {
       const f = (await t.call("GET", `/api/policies/${p.id}/finance`, { token: manager })).body as PolicyFinanceDto;
-      expect(r.rows.find((x) => x.policyNumber === p.policyNumber)).toMatchObject({
+      expect(first.rows.find((x) => x.policyNumber === p.policyNumber)).toMatchObject({
         amount: f.totals.dueCents,
         paid: f.totals.paidCents,
         inCollection: f.totals.inCollectionCents,
         remaining: f.totals.remainingCents,
       });
     }
-    expect(r.totals).toMatchObject({ amount: 500_000, paid: 300_000, remaining: 200_000 });
+    // The unpaid one is renewed, then a cheque of 500 MAD: it settles the older period first, and shows there.
+    const renewal = await t.call("POST", `/api/policies/${unpaidPolicy.id}/renew`, {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), coverageDurationId: s.months12, totalAmountCents: 100_000, certificates: [{ vehicleId: vehicle, certificateNumber: cert() }] },
+    });
+    expect(renewal.status).toBe(200);
+    const cheque = await t.call("POST", `/api/policies/${unpaidPolicy.id}/payments`, {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), method: "cheque", amountCents: 50_000, cheque: { number: "770011", bank: "CIH", drawerName: "Client", dueDate: addDays(today(), 5) } },
+    });
+    expect(cheque.status, JSON.stringify(cheque.body)).toBeLessThan(300);
+    const r = (await report("client_statement", { clientId: client })).body as ReportDto;
+    const periods = r.rows.filter((x) => x.policyNumber === unpaidPolicy.policyNumber);
+    expect(periods).toHaveLength(2);
+    expect(periods[0]).toMatchObject({ amount: 200_000, paid: 0, inCollection: 50_000, remaining: 150_000 });
+    expect(periods[1]).toMatchObject({ amount: 100_000, paid: 0, inCollection: 0, remaining: 100_000 });
+    expect(r.totals).toMatchObject({ amount: 600_000, paid: 300_000, inCollection: 50_000, remaining: 250_000 });
     expect(r.subtitle).toContain(ar.reports.filters.client);
     // No client, nothing to show.
     const none = await report("client_statement");

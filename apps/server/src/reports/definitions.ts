@@ -300,8 +300,10 @@ export const REPORTS: ReportDef[] = [
   },
   {
     // Owner decision 10/12/2026: one client's policies, each period, with what was due, paid, in collection and
-    // still owed, as on the policy's page (finance.service periodFacts). Every debt belongs to a period. The
-    // policies whose debt the client answers for are not here: they stay their holders' debts (03/12/2026).
+    // still owed. A payment counts where it went: the instalments and debts it settled (their period, oldest first),
+    // and what it did not settle on its own period; so a renewed policy paid late shows the debt of the older period
+    // settled. The totals are the policy pages'. Every debt belongs to a period. The policies whose debt the client
+    // answers for are not here: they stay their holders' debts (03/12/2026).
     code: "client_statement",
     allowed: (v) => v.can("reports.view") && v.can("clients.view") && v.can("payments.view"),
     filters: ["client"],
@@ -318,13 +320,26 @@ export const REPORTS: ReportDef[] = [
       { key: "remaining", type: "money", total: true },
     ],
     query: (q) => sql`
+      WITH pay AS (
+        SELECT pm.id, pm.period_id, pm.amount_cents, pm.status = 'in_collection' AS pending
+        FROM payments pm JOIN policies pq ON pq.id = pm.policy_id
+        WHERE pq.client_id = ${q.req.clientId ?? null}::uuid AND pm.status IN ('collected', 'confirmed', 'in_collection')
+      ),
+      part AS (
+        SELECT coalesce(ins.period_id, d.period_id) AS period_id, a.cents, py.pending
+        FROM payment_allocations a JOIN pay py ON py.id = a.payment_id
+        LEFT JOIN installments ins ON ins.id = a.installment_id LEFT JOIN debts d ON d.id = a.debt_id
+        UNION ALL
+        SELECT py.period_id, py.amount_cents - coalesce((SELECT sum(a.cents) FROM payment_allocations a WHERE a.payment_id = py.id), 0), py.pending
+        FROM pay py
+      )
       SELECT x.*, x.paid + x."inCollection" + x.remaining AS amount FROM (
         SELECT p.policy_number AS "policyNumber", i.name AS insurer, t.name AS type,
           ${DAY("pp.start_date")} AS "startDate", ${DAY("pp.end_date")} AS "endDate",
           CASE WHEN pp.validity_status <> 'active' THEN pp.validity_status WHEN pp.end_date < ${q.today}::date THEN 'expired' ELSE 'active' END AS validity,
-          greatest(0, coalesce((SELECT sum(pm.amount_cents) FROM payments pm WHERE pm.period_id = pp.id AND pm.status IN ('collected', 'confirmed')), 0)
+          greatest(0, coalesce((SELECT sum(pt.cents) FROM part pt WHERE pt.period_id = pp.id AND NOT pt.pending), 0)
             - coalesce((SELECT sum(rf.amount_cents) FROM refunds rf WHERE rf.period_id = pp.id), 0)) AS paid,
-          coalesce((SELECT sum(pm.amount_cents) FROM payments pm WHERE pm.period_id = pp.id AND pm.status = 'in_collection'), 0) AS "inCollection",
+          coalesce((SELECT sum(pt.cents) FROM part pt WHERE pt.period_id = pp.id AND pt.pending), 0) AS "inCollection",
           coalesce((SELECT sum(ins.amount_cents - ins.paid_cents) FROM installments ins WHERE ins.period_id = pp.id AND ins.status IN ('pending', 'partial')), 0)
             + coalesce((SELECT sum(d.amount_cents - d.paid_cents - d.written_off_cents) FROM debts d WHERE d.period_id = pp.id AND d.status = 'open'), 0) AS remaining,
           pp.start_date AS s

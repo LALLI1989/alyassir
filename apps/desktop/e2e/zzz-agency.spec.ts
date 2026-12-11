@@ -135,7 +135,9 @@ test("the agency's whole header on a receipt and on printed reports; renewals, s
   await expect(chooser).toContainText("Salma ENTETE");
   await page.getByRole("button", { name: ar.reports.show }).click();
   await expect(table.getByRole("row", { name: /POL-ENT-001/ })).toHaveCount(2);
-  await expect(page.getByTestId("report-totals")).toContainText(ar.reports.total);
+  // The cheque settled the first month: it shows there, the second month is still owed.
+  await expect(page.getByTestId("report-totals")).toContainText(/1\s?800,00/);
+  await expect(table.getByRole("row", { name: /POL-ENT-001/ }).first()).toContainText("400,00");
   await page.screenshot({ path: `${OUT}47-client-statement.png` });
 
   await page.emulateMedia({ media: "print" });

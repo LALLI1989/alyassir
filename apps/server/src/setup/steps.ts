@@ -29,13 +29,17 @@ export interface StepsResult {
 /**
  * Runs steps in order. On the first failure, undoes the finished steps in reverse
  * order, so the computer is left as it was before setup (SPEC 6.1 "clean rollback").
- * `simulateFailureAt` lets automated tests prove the rollback really works.
+ * `simulateFailureAt` lets automated tests prove the rollback really works: "STEP" fails there,
+ * "crash:STEP" ends this program at once (nothing undone), "hang:STEP" waits there (the test then
+ * stops everything, like a power cut).
  */
 export async function runSteps(steps: Step[], log: SetupLog, simulateFailureAt?: string): Promise<StepsResult> {
   const done: Step[] = [];
   for (const step of steps) {
     log.info(`STEP ${step.name}: start`);
     try {
+      if (simulateFailureAt === `crash:${step.name}`) process.exit(99);
+      if (simulateFailureAt === `hang:${step.name}`) await new Promise((resolve) => setTimeout(resolve, 600_000));
       if (simulateFailureAt === step.name) {
         throw new SetupError("E_SIMULATED", `Simulated failure at step ${step.name}`);
       }

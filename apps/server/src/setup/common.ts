@@ -1,5 +1,5 @@
 /** Pieces shared by first installation (provision) and update (upgrade). */
-import { X509Certificate, createHash, randomBytes } from "node:crypto";
+import { X509Certificate, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { hostname, networkInterfaces } from "node:os";
@@ -9,6 +9,7 @@ import { Client } from "pg";
 import { APP_ROLE, readMigrations } from "@alyassir/db";
 import { PASSWORD_MIN_LENGTH, USERNAME_PATTERN, type Language } from "@alyassir/shared";
 import { hashPassword, newRecoveryCode } from "../auth/passwords";
+import { sha256File } from "../backups/pg";
 import type { SetupLog } from "./log";
 import { SetupError } from "./steps";
 import { powershell, restrictAcl, run, waitFor } from "./windows";
@@ -435,13 +436,12 @@ export function writeResult(log: SetupLog, file: string, r: SetupResult): void {
  * Restore as server (SPEC 20.1): the chosen backup must be complete (its SHA-256 file, when present,
  * matches), readable, and not made by a newer version of the program.
  */
-export function checkRestoreFile(log: SetupLog, file: string, pgBin: string): void {
+export async function checkRestoreFile(log: SetupLog, file: string, pgBin: string): Promise<void> {
   if (!existsSync(file) || !statSync(file).isFile()) throw new SetupError("E_RESTORE_FILE", `Backup file not found: ${file}`);
   const fp = `${file}.sha256`;
   if (existsSync(fp)) {
     const expected = readFileSync(fp, "utf8").trim().split(/\s+/)[0]?.toLowerCase();
-    const actual = createHash("sha256").update(readFileSync(file)).digest("hex");
-    if (expected !== actual) throw new SetupError("E_RESTORE_CORRUPT", "The backup does not match its SHA-256 fingerprint");
+    if (expected !== (await sha256File(file))) throw new SetupError("E_RESTORE_CORRUPT", "The backup does not match its SHA-256 fingerprint");
   }
   run(log, join(pgBin, "pg_restore.exe"), ["--list", file], { code: "E_RESTORE_CORRUPT" });
   const out = run(log, join(pgBin, "pg_restore.exe"), ["--data-only", "--table=schema_migrations", "-f", "-", file], { code: "E_RESTORE_CORRUPT" }).stdout;
@@ -465,6 +465,8 @@ export async function restoredAgency(ownerUrl: string, backupDir: string, file: 
     if (!manager.rowCount) throw new SetupError("E_RESTORE_CORRUPT", "The backup has no manager");
     await c.query("UPDATE agency_settings SET backup_dir = $1, updated_at = now() WHERE id = 1", [backupDir]);
     await c.query("UPDATE backup_runs SET status = 'failed', error = 'interrupted', finished_at = now() WHERE status = 'running'").catch(() => undefined);
+    // Another computer: how long the old one was off says nothing about this clock (28/12/2026).
+    await c.query("UPDATE clock_watch SET state = 'new', doubt_since = NULL");
     await c.query(
       `INSERT INTO audit_log (user_id, action, entity_type, entity_id, after, device) VALUES (NULL, 'system.restore_as_server', 'backup', $1, $2, 'setup')`,
       [file.split(/[\\/]/).pop() ?? file, JSON.stringify({ file: file.split(/[\\/]/).pop() ?? file, backupDir })],

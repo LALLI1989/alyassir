@@ -5,6 +5,8 @@
  *   suggest-port --from N --out FILE          writes the first free port
  *   provision    --app-dir D --data-dir D --port N --result FILE --bootstrap FILE [--restore-file DUMP] [--simulate-failure-at STEP]
  *   upgrade      --app-dir D --result FILE [--bootstrap FILE] [--simulate-failure-at STEP]
+ *   rollback-update --app-dir D               the database and service file as before a failed update
+ *   start-previous  --app-dir D               starts the server put back after a failed update, waits for its answer
  *   unprovision  --app-dir D
  *   reset-manager --app-dir D --password-file FILE --result FILE   (Phase 8A, server computer, as administrator)
  */
@@ -12,7 +14,7 @@ import { writeFileSync } from "node:fs";
 import { isPortFree, suggestPort } from "./ports";
 import { PG_PORT, provision, unprovision } from "./provision";
 import { resetManager } from "./reset-manager";
-import { upgrade } from "./upgrade";
+import { rollbackUpdate, startPrevious, upgrade } from "./upgrade";
 
 export function parseArgs(argv: string[]): { command: string; flags: Record<string, string> } {
   const [command = "", ...rest] = argv;
@@ -75,6 +77,12 @@ async function main(): Promise<number> {
       });
       return result.ok ? 0 : 1;
     }
+    case "rollback-update":
+      await rollbackUpdate(need(flags, "app-dir"));
+      return 0;
+    case "start-previous":
+      await startPrevious(need(flags, "app-dir"));
+      return 0;
     case "reset-manager": {
       const result = await resetManager({ appDir: need(flags, "app-dir"), passwordFile: need(flags, "password-file"), resultFile: need(flags, "result") });
       return result.ok ? 0 : 1;

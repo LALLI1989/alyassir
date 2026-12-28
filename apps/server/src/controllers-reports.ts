@@ -1,6 +1,7 @@
 /** Phase 6A routes: dashboard and reports. Each one declares its access. */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from "@nestjs/common";
 import { REPORT_CODES, dashboardQuerySchema, reportRequestSchema, type ReportCode } from "@alyassir/shared";
+import { AllowedWhenClockDoubtful } from "./clock/clock.guard";
 import { Authenticated, RequirePermission } from "./common/access";
 import { CurrentUser, type AuthUser } from "./common/context";
 import { ApiException } from "./common/errors";
@@ -25,6 +26,8 @@ class DashboardController {
   }
 }
 
+/** Reports only read (POST because of their filters). */
+@AllowedWhenClockDoubtful()
 @Controller("reports")
 class ReportsController {
   constructor(@Inject(ReportsService) private readonly reports: ReportsService) {}

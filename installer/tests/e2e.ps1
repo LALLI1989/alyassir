@@ -2,8 +2,11 @@
 # Each scenario prints PASS/FAIL in plain words; any FAIL stops the run.
 param(
   [Parameter(Mandatory = $true)][string]$Setup,
-  # Installer of the previous phase, to test the update path (optional).
-  [string]$PreviousSetup = ""
+  # The last published installer, to test updates from the program the agency has today.
+  [string]$PreviousSetup = "",
+  # The scenarios run on three machines at the same time (28/12/2026): "install" = 1, 2 and 4 to 13,
+  # "failures" = 3 (an update that fails at every step), "cut" = 3b and 14 (power cut, wrong clock).
+  [ValidateSet("all", "install", "failures", "cut")][string]$Group = "all"
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -32,7 +35,10 @@ function Check($ok, $what) {
   else { Write-Host "  FAIL  $what"; throw "FAILED: $what" }
 }
 
-function Install([string[]]$extra, [string]$exe = $Setup) {
+function Want([string]$name) { return ($Group -eq "all" -or $Group -eq $name) }
+
+# Starts setup without waiting for its end.
+function Start-Setup([string[]]$extra, [string]$exe = $Setup) {
   $script:Run++
   $log = Join-Path $Logs "setup-$($script:Run).log"
   $argList = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LANG=ar", "/LOG=$log") + @($extra)
@@ -41,7 +47,11 @@ function Install([string[]]$extra, [string]$exe = $Setup) {
   $psi = [System.Diagnostics.ProcessStartInfo]::new($exe)
   $psi.UseShellExecute = $false
   foreach ($a in $argList) { $psi.ArgumentList.Add($a) }
-  $p = [System.Diagnostics.Process]::Start($psi)
+  return [System.Diagnostics.Process]::Start($psi)
+}
+
+function Install([string[]]$extra, [string]$exe = $Setup) {
+  $p = Start-Setup $extra $exe
   $p.WaitForExit()
   Write-Host "  exit code $($p.ExitCode)"
   return $p.ExitCode
@@ -129,7 +139,78 @@ function Wipe-Everything {
   if (Test-Path $Data) { Remove-Item -Recurse -Force $Data }
 }
 
+# ---- Updates from the last published installer (owner decision 28/12/2026) ----
+
+# Installs the program the agency has today, with an employee, a message, a policy and a claim.
+function Install-Previous {
+  if (-not $PreviousSetup) { throw "The previous installer is missing" }
+  $code = Install (@("/MODE=server", "/PORT=$Port") + $Bootstrap) $PreviousSetup
+  Check ($code -eq 0) "the published version is installed"
+  $token = (Login "gerant" $ManagerPass).body.accessToken
+  $answer = Api "POST" "/api/historical/answer" @{ hasOldPolicies = $false } $token
+  Check ($answer.status -eq 200 -and $answer.body.mode -eq "locked") "live work starts on the published version"
+  $emp = Api "POST" "/api/users" @{ username = "nadia"; displayName = "Nadia"; password = "nadia-pass" } $token
+  Check ($emp.status -eq 201) "an employee is created before the update"
+  $msg = Api "POST" "/api/messages/threads" @{ subject = "قبل التحديث"; body = "رسالة محفوظة"; to = @($emp.body.id) } $token
+  Check ($msg.status -eq 201) "a message is sent before the update"
+  $recv = Api "POST" "/api/drawer/receive" @{ shownCents = 0; countedCents = 0; reason = "" } $token
+  Check ($recv.status -eq 200) "the manager receives the drawer"
+  $cat = Api "GET" "/api/insurance/catalog" $null $token
+  $rma = @($cat.body.insurers | Where-Object { $_.name -eq "RMA" })[0].id
+  $cat = Api "POST" "/api/insurance/types" @{ insurerId = $rma; name = "Assurance automobile"; requiresVehicle = $true; supportsFleet = $false } $token
+  $typeId = @($cat.body.types | Where-Object { $_.name -eq "Assurance automobile" })[0].id
+  $months12 = @($cat.body.durations | Where-Object { $_.months -eq 12 })[0].id
+  $client = Api "POST" "/api/clients" @{ kind = "individual"; fullName = "Said EL IDRISSI"; idType = "cin"; idNumber = "AB123456"; phone = "0661234567" } $token
+  $vehicle = Api "POST" "/api/vehicles" @{ clientId = $client.body.id; plateType = "ww"; plate = "WW123456"; fiscalPower = 6; fuel = "diesel"; brand = "Dacia Logan" } $token
+  $policy = Api "POST" "/api/policies" @{ idempotencyKey = [guid]::NewGuid().ToString(); clientId = $client.body.id; insuranceTypeId = $typeId; policyNumber = "POL-UPD-001"; coverageDurationId = $months12; totalAmountCents = 250000; vehicles = @(@{ vehicleId = $vehicle.body.id; certificateNumber = "ATT-UPD-001" }); finance = @{ payments = @(@{ method = "cash"; amountCents = 100000 }) } } $token
+  Check ($policy.status -eq 201 -or $policy.status -eq 200) "a policy of 2 500 MAD (1 000 paid in cash) is saved before the update"
+  $claim = Api "POST" "/api/claims" @{ policyId = $policy.body.id; accidentDate = (Get-Date).ToString("yyyy-MM-dd"); place = "Casablanca"; description = "Choc"; requestedCents = 500000 } $token
+  Check ($claim.status -eq 201) "a claim is declared before the update"
+  $script:Secrets = Get-Content "$Data\secrets\secrets.json" | ConvertFrom-Json
+  $script:PolicyId = $policy.body.id
+  $script:OldSteps = Migrations
+  $script:OldMain = (Get-FileHash "$App\server\dist\main.js").Hash
+  $script:NewSteps = "$((Get-ChildItem "$PSScriptRoot\..\..\packages\db\migrations\*.sql").Count)"
+  Write-Host "  database steps: $($script:OldSteps) published, $($script:NewSteps) in this version"
+}
+
+function Migrations { return "$(Psql "alyassir" $script:Secrets.dbPassword "SELECT count(*) FROM schema_migrations")".Trim() }
+
+# Right after setup ends, with nothing installed or started by hand: is the agency at work with all its data?
+function Check-Working([string]$label) {
+  $h = Health
+  Check ($h -and $h.status -eq "ok" -and $h.database -eq "ok") "$label - the server answers at once"
+  $m = Login "gerant" $ManagerPass
+  Check ($m.status -eq 200 -and $m.body.me.role -eq "manager") "$label - the manager signs in"
+  Check ((Login "nadia" "nadia-pass").status -eq 200) "$label - the employee signs in"
+  $finance = Api "GET" "/api/policies/$($script:PolicyId)/finance" $null $m.body.accessToken
+  Check ($finance.status -eq 200 -and $finance.body.totals.remainingCents -eq 150000) "$label - the policy still shows 1 500 MAD left"
+  $left = @(Get-ChildItem $App | Where-Object { $_.Name -like "*.prev" -or $_.Name -like "*.failed" -or $_.Name -like "update-*" } | ForEach-Object { $_.Name })
+  Check ($left.Count -eq 0) "$label - nothing is left over in the program folder ($($left -join ', '))"
+  return $m.body.accessToken
+}
+function Check-OldVersion([string]$label) {
+  $null = Check-Working $label
+  Check ((Get-FileHash "$App\server\dist\main.js").Hash -eq $script:OldMain) "$label - the program from before the update is back"
+  Check ((Migrations) -eq $script:OldSteps) "$label - the database is as before the update ($($script:OldSteps) steps)"
+}
+function Check-NewVersion([string]$label) {
+  $token = Check-Working $label
+  Check ((Get-FileHash "$App\server\dist\main.js").Hash -ne $script:OldMain) "$label - the new program is in place"
+  Check ((Migrations) -eq $script:NewSteps) "$label - every database step is applied ($($script:NewSteps))"
+  return $token
+}
+
+# Like pulling the plug: setup, its helper, the server and the database end at once, nothing is undone.
+function Cut-Power($process) {
+  & taskkill.exe /F /T /PID $process.Id 2>&1 | Out-Null
+  Get-Process | Where-Object { $_.Name -like "Alyassir*" -or $_.Name -eq "pg_ctl" -or $_.Name -eq "postgres" -or ($_.Name -eq "node" -and $_.Path -like "$App\*") } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 3
+  Check ($null -eq (Health)) "everything is stopped, like after a power cut"
+}
+
 try {
+  if (Want "install") {
   Write-Host "`n=== 1. Port already used by another program ==="
   $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $Port)
   $listener.Start()
@@ -149,48 +230,33 @@ try {
   Check (-not (Test-Path "$env:TEMP\is-*\bootstrap.txt")) "the manager's password file does not remain"
   Wipe-Everything
 
-  if ($PreviousSetup) {
-    Write-Host "`n=== 3. Update of a server installed by the previous phase (Phase 7) ==="
-    $code = Install (@("/MODE=server", "/PORT=$Port") + $Bootstrap) $PreviousSetup
-    Check ($code -eq 0) "Phase 7 server installed"
-    $old = Login "gerant" $ManagerPass
-    Check ($old.status -eq 200) "the manager signs in on the Phase 7 server"
-    $oldToken = $old.body.accessToken
-    # A new Phase 7 server asks "do you have old policies?" first: no, live work at once.
-    $answer = Api "POST" "/api/historical/answer" @{ hasOldPolicies = $false } $oldToken
-    Check ($answer.status -eq 200 -and $answer.body.mode -eq "locked") "the manager answers no on the Phase 7 server: live work"
-    $emp = Api "POST" "/api/users" @{ username = "nadia"; displayName = "Nadia"; password = "nadia-pass" } $oldToken
-    Check ($emp.status -eq 201) "an employee is created before the update"
-    $msg = Api "POST" "/api/messages/threads" @{ subject = "قبل التحديث"; body = "رسالة محفوظة"; to = @($emp.body.id) } $oldToken
-    Check ($msg.status -eq 201) "a message is sent before the update"
-    # A policy saved in Phase 7: the manager receives the empty drawer, then 1 000 MAD in cash at issue.
-    $recv = Api "POST" "/api/drawer/receive" @{ shownCents = 0; countedCents = 0; reason = "" } $oldToken
-    Check ($recv.status -eq 200) "the manager receives the drawer on the Phase 7 server"
-    $cat = Api "GET" "/api/insurance/catalog" $null $oldToken
-    $rma = @($cat.body.insurers | Where-Object { $_.name -eq "RMA" })[0].id
-    $cat = Api "POST" "/api/insurance/types" @{ insurerId = $rma; name = "Assurance automobile"; requiresVehicle = $true; supportsFleet = $false } $oldToken
-    $typeId = @($cat.body.types | Where-Object { $_.name -eq "Assurance automobile" })[0].id
-    $months12 = @($cat.body.durations | Where-Object { $_.months -eq 12 })[0].id
-    $client = Api "POST" "/api/clients" @{ kind = "individual"; fullName = "Said EL IDRISSI"; idType = "cin"; idNumber = "AB123456"; phone = "0661234567" } $oldToken
-    $vehicle = Api "POST" "/api/vehicles" @{ clientId = $client.body.id; plateType = "ww"; plate = "WW123456"; fiscalPower = 6; fuel = "diesel"; brand = "Dacia Logan" } $oldToken
-    $policy = Api "POST" "/api/policies" @{ idempotencyKey = [guid]::NewGuid().ToString(); clientId = $client.body.id; insuranceTypeId = $typeId; policyNumber = "POL-UPD-001"; coverageDurationId = $months12; totalAmountCents = 250000; vehicles = @(@{ vehicleId = $vehicle.body.id; certificateNumber = "ATT-UPD-001" }); finance = @{ payments = @(@{ method = "cash"; amountCents = 100000 }) } } $oldToken
-    Check ($policy.status -eq 201 -or $policy.status -eq 200) "a policy of 2 500 MAD (1 000 paid in cash) is saved before the update"
-    $today = (Get-Date).ToString("yyyy-MM-dd")
-    $claim = Api "POST" "/api/claims" @{ policyId = $policy.body.id; accidentDate = $today; place = "Casablanca"; description = "Choc"; requestedCents = 500000 } $oldToken
-    Check ($claim.status -eq 201) "a claim is declared before the update"
-    Check ((Api "GET" "/api/me/recovery-code" $null $oldToken).status -eq 404) "the Phase 7 server has no recovery code yet"
+  }
 
+  if (Want "failures") {
+    Write-Host "`n=== 3. An update that fails, at every step, from the published version ==="
+    Install-Previous
+    foreach ($step in @("preflight", "pg-start", "recover", "backup", "roles", "migrations", "bootstrap", "service-config", "api-start", "state")) {
+      $started = Get-Date
+      $code = Install @("/SIMULATEFAIL=$step")
+      Check ($code -eq 10 -and (IniValue "code") -eq "E_SIMULATED") "failure at '$step' - setup reports it and says the old program works (exit code $code)"
+      Check-OldVersion "failure at '$step'"
+      Write-Host "  ($([int]((Get-Date) - $started).TotalSeconds) seconds)"
+    }
+    # A file of the program held by another one: setup stops while it copies.
+    $hold = "`$f = [System.IO.File]::Open('$App\desktop\Alyassir.exe', 'Open', 'Read', 'Read'); Start-Sleep -Seconds 900"
+    $holder = Start-Process pwsh -ArgumentList "-NoProfile", "-EncodedCommand", ([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($hold))) -PassThru
+    Start-Sleep -Seconds 5
+    try { $code = Install @("/NOCLOSEAPPLICATIONS") } finally { $holder | Stop-Process -Force }
+    Check ($code -ne 0) "a file that cannot be replaced stops setup (exit code $code)"
+    Check-OldVersion "file held by another program"
+
+    Write-Host "`n=== 3a. The update succeeds ==="
     $code = Install @()
-    Check ($code -eq 0) "update to Phase 8A succeeded"
+    Check ($code -eq 0) "the update succeeds"
     Check ((Get-ChildItem "$Data\backups\pre-update-*.dump").Count -ge 1) "automatic backup taken before updating the database"
-    $new = Login "gerant" $ManagerPass
-    Check ($new.status -eq 200 -and $new.body.me.role -eq "manager") "the manager still signs in after the update"
-    $newToken = $new.body.accessToken
-    Check ((Login "nadia" "nadia-pass").status -eq 200) "the employee created before the update still signs in"
+    $newToken = Check-NewVersion "after the update"
     $threads = Api "GET" "/api/messages/threads" $null $newToken
     Check (@($threads.body | Where-Object { $_.subject -eq "قبل التحديث" }).Count -eq 1) "the message sent before the update is still there"
-    $finance = Api "GET" "/api/policies/$($policy.body.id)/finance" $null $newToken
-    Check ($finance.status -eq 200 -and $finance.body.totals.remainingCents -eq 150000) "the old policy still shows 1 500 MAD left"
     $claims = Api "GET" "/api/claims" $null $newToken
     Check ($claims.status -eq 200 -and $claims.body.total -eq 1) "the claim declared before the update is still there"
     $dash = Api "GET" "/api/dashboard?period=month" $null $newToken
@@ -204,12 +270,10 @@ try {
     $drawer = Api "GET" "/api/drawer" $null $newToken
     $close = Api "POST" "/api/drawer/close" @{ sessionVersion = $drawer.body.session.version; countedCents = 100000; reason = "" } $newToken
     Check ($close.status -eq 200 -and $close.body.differenceCents -eq 0) "the drawer is closed with 1 000 MAD, no gap"
-    $secretsOld = Get-Content "$Data\secrets\secrets.json" | ConvertFrom-Json
     $bk = Api "GET" "/api/backups" $null $newToken
     Check ($bk.status -eq 200 -and $bk.body.enabled -eq $true -and $bk.body.dir -eq $BackupDir) "after the update the server takes backups into the same folder"
-    Check ((Psql "alyassir" $secretsOld.dbPassword "SELECT count(*) FROM schema_migrations").Trim() -eq "11") "the eleven database steps applied (Phases 1 to 8A, the review fixes of 02 and 03/11/2026, and the responsible and insurer payments of 03/12/2026)"
     $rc = Api "GET" "/api/me/recovery-code" $null $newToken
-    Check ($rc.status -eq 200 -and $rc.body.exists -eq $false) "an updated server has no recovery code until the manager makes one"
+    Check ($rc.status -eq 200 -and $rc.body.exists -eq $true) "the recovery code printed at the first installation is still there"
     $made = Api "POST" "/api/me/recovery-code" @{ password = $ManagerPass } $newToken
     Check ($made.status -eq 200 -and $made.body.recoveryCode -match "^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$") "the manager makes his recovery code from My account"
     $hist = Api "GET" "/api/historical" $null $newToken
@@ -220,6 +284,68 @@ try {
     Wipe-Everything
   }
 
+  if (Want "cut") {
+    Write-Host "`n=== 3b. An update cut in the middle, from the published version ==="
+    Install-Previous
+    # While the new files are being copied.
+    $p = Start-Setup @()
+    Check (Wait-Until { (Test-Path "$App\server.prev") -and (Test-Path "$App\pgsql.prev") -and (Test-Path "$App\service.prev") -and (Test-Path "$App\server") } 120) "the old program is put aside before the new files are copied"
+    Cut-Power $p
+    Check (Test-Path "$App\update-pending.json") "the cut update is written down"
+    $code = Install @("/SIMULATEFAIL=service-config")
+    Check ($code -eq 10) "setup runs again after the cut, and fails (exit code $code)"
+    Check-OldVersion "cut while copying, then a failure"
+
+    # The setup helper ends without a word, at the worst moments.
+    foreach ($step in @("service-config", "state")) {
+      $code = Install @("/SIMULATEFAIL=crash:$step")
+      Check ($code -eq 10) "the setup helper ends suddenly before '$step' (exit code $code)"
+      Check-OldVersion "sudden end before '$step'"
+    }
+
+    # After the database was changed.
+    $p = Start-Setup @("/SIMULATEFAIL=hang:bootstrap")
+    Check (Wait-Until { (Tail "$Data\logs\setup.log" 1) -like "*STEP bootstrap: start*" } 300) "the database of the published version is changed"
+    Cut-Power $p
+    Check ((Get-Content "$App\update-pending.json" -Raw) -match '"changing"') "the cut update says that the database was being changed"
+    $code = Install @()
+    Check ($code -eq 0) "running setup again finishes the update"
+    Check (Select-String -Path "$Data\logs\setup.log" -SimpleMatch "Restoring the database from" -Quiet) "it started again from the backup of the cut update"
+    $token = Check-NewVersion "cut in the middle of the database, then again"
+
+    Write-Host "`n=== 14. A wrong clock on the server computer ==="
+    Stop-Service w32time -Force -ErrorAction SilentlyContinue
+    $client = { param($n, $t) Api "POST" "/api/clients" @{ kind = "individual"; fullName = "Client HORLOGE"; idType = "cin"; idNumber = "HO10000$n"; phone = "0661234567" } $t }
+    Check ((Api "GET" "/api/system/clock" $null $token).body.doubtful -eq $false) "the clock is trusted after the update"
+    $moved = 0
+    try {
+      Set-Date (Get-Date).AddMinutes(20) | Out-Null; $moved = 20
+      $token = (Login "gerant" $ManagerPass).body.accessToken
+      $refused = & $client 1 $token
+      Check ($refused.status -eq 423 -and $refused.body.code -eq "CLOCK_DOUBTFUL") "the clock jumps 20 minutes ahead - a new client is refused"
+      Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "jump") "the screens say why"
+      Check ((Api "GET" "/api/clients" $null $token).status -eq 200) "reading still works"
+      Set-Date (Get-Date).AddMinutes(-20) | Out-Null; $moved = 0
+      $token = (Login "gerant" $ManagerPass).body.accessToken
+      Check ((& $client 1 $token).status -eq 201) "the clock is right again - work goes on by itself"
+
+      Stop-Service AlyassirServer
+      Set-Date (Get-Date).AddDays(-1) | Out-Null; $moved = -1440
+      Start-Service AlyassirServer
+      Check (Wait-Until { $x = Health; $x -and $x.status -eq "ok" } 120) "the server starts with yesterday's date"
+      $token = (Login "gerant" $ManagerPass).body.accessToken
+      Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "back") "it notices that the date went back while it was off"
+      Check ((& $client 2 $token).body.code -eq "CLOCK_DOUBTFUL") "a new client is refused"
+      $ok = Api "POST" "/api/system/clock/confirm" @{ password = $ManagerPass } $token
+      Check ($ok.status -eq 200 -and $ok.body.doubtful -eq $false) "the manager confirms the clock with his password"
+      Check ((& $client 2 $token).status -eq 201) "work goes on"
+    } finally {
+      if ($moved -ne 0) { Set-Date (Get-Date).AddMinutes(-$moved) | Out-Null }
+    }
+    Wipe-Everything
+  }
+
+  if (Want "install") {
   Write-Host "`n=== 4. Real server installation ==="
   $code = Install (@("/MODE=server", "/PORT=$Port") + $Bootstrap)
   Check ($code -eq 0) "setup succeeded"
@@ -365,6 +491,9 @@ try {
   Check ($code -eq 10) "the update reports failure"
   Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM users WHERE username = 'salma'").Trim() -eq "1") "the employee is still in the database after the failed update"
   Check (Test-Path "$App\unins000.exe") "the existing installation is kept (not uninstalled)"
+  $h = Health
+  Check ($h -and $h.status -eq "ok" -and $h.database -eq "ok") "the server works again at once, without installing anything"
+  Check ((Login "gerant" $ManagerPass).status -eq 200 -and (Login "salma" "salma-pass").status -eq 200) "the manager and the employee sign in after the failed update"
   $code = Install @()
   Check ($code -eq 0) "the next update succeeds"
   Check ((Login "salma" "salma-pass").status -eq 200) "the employee signs in after the update"
@@ -425,10 +554,12 @@ try {
   Check ((Psql "alyassir" $secretsNew.dbPassword "SELECT count(*) FROM audit_log WHERE action = 'system.restore_as_server'").Trim() -eq "1") "the restore as server is written in the audit log"
   Wipe-Everything
 
+  }
+
   Write-Host "`nALL INSTALLER TESTS PASSED"
-  Annotate "notice" "Installer tests passed ($($script:Passed.Count) checks)" ($script:Passed -join "`n")
+  Annotate "notice" "Installer tests passed - $Group ($($script:Passed.Count) checks)" ($script:Passed -join "`n")
 } catch {
-  Annotate "error" "Installer test failed" ("$($_.Exception.Message)`n--- passed so far: $($script:Passed.Count)`n--- setup.log tail:`n" + (Tail "$Data\logs\setup.log" 40) + "`n--- helper errors:`n" + (Tail "$Data\logs\setup-helper-errors.log" 15) + "`n--- last Inno log tail:`n" + (Tail (Join-Path $Logs "setup-$($script:Run).log") 15))
+  Annotate "error" "Installer test failed - $Group" ("$($_.Exception.Message)`n--- passed so far: $($script:Passed.Count)`n--- setup.log tail:`n" + (Tail "$Data\logs\setup.log" 40) + "`n--- helper errors:`n" + (Tail "$Data\logs\setup-helper-errors.log" 15) + "`n--- last Inno log tail:`n" + (Tail (Join-Path $Logs "setup-$($script:Run).log") 15))
   throw
 } finally {
   # Keep every log for diagnosis (uploaded by the workflow). Secrets are never written to these logs.

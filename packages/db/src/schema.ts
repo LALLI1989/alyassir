@@ -936,3 +936,13 @@ export const driveWatch = pgTable("drive_watch", {
   confirmedBy: uuid("confirmed_by"),
   confirmedAt: ts("confirmed_at"),
 });
+
+/** The last time the server saw, to notice a wrong clock (owner decision 28/12/2026). One row. */
+export const clockWatch = pgTable("clock_watch", {
+  id: smallint("id").primaryKey(),
+  lastSeenAt: ts("last_seen_at"),
+  state: text("state").$type<"new" | "ok" | "back" | "jump" | "off">().notNull(),
+  doubtSince: ts("doubt_since"),
+  confirmedBy: uuid("confirmed_by"),
+  confirmedAt: ts("confirmed_at"),
+});

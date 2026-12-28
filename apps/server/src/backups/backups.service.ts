@@ -7,6 +7,7 @@ import { backupFileName, businessDay, hourlySlot, isWorkingDay, localClock, type
 import type { BackupSettings, BackupStatusDto, BackupsDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import { verifyPassword } from "../auth/passwords";
+import { ClockService } from "../clock/clock.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
 import type { BackupConfig } from "../config";
@@ -48,6 +49,7 @@ export class BackupsService {
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(DriveService) private readonly drive: DriveService,
+    @Inject(ClockService) private readonly clock: ClockService,
   ) {}
 
   get enabled(): boolean {
@@ -248,7 +250,10 @@ export class BackupsService {
   }
 
   private cleanUp(now: Date): void {
-    void this.files()
+    void this.clock
+      .doubtful()
+      // With a clock months ahead every backup would look old (28/12/2026).
+      .then((doubtful) => (doubtful ? [] : this.files()))
       .then((files) => {
         const removed = cleanOld(files, businessDay(now));
         if (removed.length) this.logger.log(`Old backups removed: ${removed.join(", ")}`);
@@ -323,6 +328,7 @@ export class BackupsService {
         }
         // The restored database does not know what happened after its backup: write it down.
         const db = this.database.db;
+        await this.clock.save();
         await db.update(schema.backupRuns).set({ status: "failed", error: "interrupted", finishedAt: new Date() }).where(eq(schema.backupRuns.status, "running"));
         await db
           .insert(schema.backupRuns)

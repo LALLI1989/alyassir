@@ -7,6 +7,7 @@ const { APP_ROLE, migrate } = require("@alyassir/db");
 const { createApp } = require("../dist/app.js");
 const { bootstrapData } = require("../dist/setup/common.js");
 const { UsbService } = require("../dist/backups/usb.service.js");
+const { ClockService } = require("../dist/clock/clock.service.js");
 const { mkdtempSync, mkdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
@@ -118,6 +119,21 @@ http
         )
         .finally(() => owner.end())
         .then(() => res.writeHead(200).end("ok"), (e) => res.writeHead(500).end(String(e)));
+      return;
+    }
+    // The server's clock (28/12/2026): /clock?minutes=-60 moves it; 0 puts it back, nothing remembered.
+    if (req.url?.startsWith("/clock?")) {
+      const minutes = Number(new URL(req.url, "http://x").searchParams.get("minutes"));
+      const clock = app.get(ClockService);
+      clock.now = () => Date.now() + minutes * 60_000;
+      const forget = async () => {
+        const owner = new Client({ connectionString: ownerUrl });
+        await owner.connect();
+        await owner.query("UPDATE clock_watch SET state = 'new', last_seen_at = NULL, doubt_since = NULL").finally(() => owner.end());
+        await clock.load();
+      };
+      // Then what the server does every minute: look at the clock and tell the screens.
+      (minutes === 0 ? forget() : Promise.resolve()).then(() => clock.doubtful()).then(() => res.writeHead(200).end("ok"), (e) => res.writeHead(500).end(String(e)));
       return;
     }
     if (req.url !== "/usb-overdue") return void res.writeHead(404).end();

@@ -120,6 +120,9 @@ describe("backups (SPEC 20)", () => {
     put(`hourly/${oldHour}/alyassir-hourly-${oldHour}-1000.dump`);
     put(`${recentDaily.slice(0, 7)}/alyassir-daily-${recentDaily}.dump`);
     put(`${oldDaily.slice(0, 7)}/alyassir-daily-${oldDaily}.dump`);
+    // Old backups go only when newer ones exist: 24 hourly and 7 daily always stay (28/12/2026).
+    for (let i = 1; i <= 24; i++) put(`hourly/${addDays(today, -i)}/alyassir-hourly-${addDays(today, -i)}-0900.dump`);
+    for (let i = 1; i <= 7; i++) put(`${addDays(today, -i).slice(0, 7)}/alyassir-daily-${addDays(today, -i)}.dump`);
     await service.take("hourly", `${today}T-keep`, null, atLocal(today, "10:00"));
     await expect.poll(() => existsSync(join(drive, `hourly/${oldHour}/alyassir-hourly-${oldHour}-1000.dump`)), { timeout: 5000 }).toBe(false);
     expect(existsSync(join(drive, `${oldDaily.slice(0, 7)}/alyassir-daily-${oldDaily}.dump`))).toBe(false);

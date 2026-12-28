@@ -9,6 +9,7 @@ import { schema } from "@alyassir/db";
 import { localClock, usbCopiesToRemove, usbGateState, usbGateTimes, type UsbGateState } from "@alyassir/domain";
 import type { UsbStateDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
+import { ClockService } from "../clock/clock.service";
 import { AccessService } from "../common/access.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
@@ -47,6 +48,7 @@ export class UsbService {
     @Inject(AccessService) private readonly access: AccessService,
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
+    @Inject(ClockService) private readonly clock: ClockService,
   ) {}
 
   /** The state used by the guard on every request (refreshed every minute and after each change). */
@@ -57,6 +59,8 @@ export class UsbService {
   /** Creates this month's gate once its reminder time is reached, then computes the state. */
   async refresh(now = new Date()): Promise<UsbGateState> {
     if (!this.backups.enabled) return "none";
+    // A wrong clock must not start or end a month (28/12/2026).
+    if (await this.clock.doubtful()) return this.cached.state;
     const month = localClock(now).day.slice(0, 7);
     const wh = await this.backups.workHours();
     const times = usbGateTimes(month, wh, wh.usbTime, now);

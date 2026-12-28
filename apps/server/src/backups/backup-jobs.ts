@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from "@nestjs/common";
 import { dailySlot, hourlySlot } from "@alyassir/domain";
+import { ClockService } from "../clock/clock.service";
 import { BackupsService } from "./backups.service";
 import { DriveService } from "./drive.service";
 import { UsbService } from "./usb.service";
@@ -21,6 +22,7 @@ export class BackupJobs implements OnApplicationBootstrap, OnApplicationShutdown
     @Inject(BackupsService) private readonly backups: BackupsService,
     @Inject(UsbService) private readonly usb: UsbService,
     @Inject(DriveService) private readonly drive: DriveService,
+    @Inject(ClockService) private readonly clock: ClockService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -45,6 +47,8 @@ export class BackupJobs implements OnApplicationBootstrap, OnApplicationShutdown
   /** One pass of the schedule at `now`. A failed backup is logged and tried again next minute. */
   async run(now: Date): Promise<void> {
     if (this.backups.restoring) return;
+    // No backup under a wrong date, no reminder on a wrong day (28/12/2026).
+    if (await this.clock.doubtful()) return;
     await this.usb.refresh(now);
     // Phase 8A: is the Google Drive app running on this computer (once per working hour).
     await this.drive.check(now).catch((e: unknown) => this.logger.warn(`drive: ${e instanceof Error ? e.message : String(e)}`));

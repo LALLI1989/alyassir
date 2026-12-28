@@ -110,9 +110,12 @@ ar.BackupDesc=مجلد على هذا الحاسوب يرفعه تطبيق Google
 ar.BackupSub=تُحفظ فيه النسخ (كل ساعة واليومية). يُنشأ إن لم يكن موجودًا. بعد التثبيت أضفه مرة واحدة في تطبيق Google Drive («مجلدات من حاسوبي»).
 ar.ErrBackupDir=المجلد غير موجود. اختر مجلدًا موجودًا.
 ar.Updating=جارٍ تحديث الخادم: نسخة احتياطية، ثم تحديث قاعدة البيانات، ثم إعادة التشغيل…
+ar.RollingBack=لم ينجح التحديث. جارٍ إرجاع البرنامج السابق والبيانات كما كانت…
 ar.UpdateDoneTitle=اكتمل تحديث الخادم
 ar.UpdateFailTitle=تعذّر تحديث الخادم
-ar.UpdateFailDesc=البيانات سليمة: أعيدت قاعدة البيانات كما كانت قبل التحديث. أعد تثبيت الإصدار السابق أو اتصل بالدعم.
+ar.UpdateFailDesc=عاد البرنامج السابق والبيانات كما كانت قبل التحديث. الخادم يعمل ويمكنكم متابعة العمل.
+ar.UpdateFailDown=البيانات محفوظة، لكن الخادم لم يُجب بعد إرجاع البرنامج السابق. أعد تشغيل الحاسوب ثم شغّل هذا المثبّت من جديد. إن بقي المشكل فاتصل بالدعم.
+ar.MoveFailed=تعذّر حفظ البرنامج الحالي جانبًا قبل التحديث، فلم يُغيَّر شيء. أغلق النوافذ المفتوحة وأعد تشغيل الحاسوب ثم أعد المحاولة.
 ar.StopFailed=تعذّر إيقاف خدمات وكالتي لتحديثها. أعد تشغيل الحاسوب ثم أعد المحاولة.
 ar.Err_E_BOOTSTRAP_USERNAME=اسم مستخدم المدير غير صحيح.
 ar.Err_E_BOOTSTRAP_PASSWORD=كلمة مرور المدير قصيرة.
@@ -186,7 +189,10 @@ fr.ErrBackupDir=Ce dossier n'existe pas. Choisissez un dossier existant.
 fr.Updating=Mise à jour du serveur : sauvegarde, puis mise à jour de la base de données, puis redémarrage…
 fr.UpdateDoneTitle=Serveur mis à jour
 fr.UpdateFailTitle=La mise à jour du serveur a échoué
-fr.UpdateFailDesc=Les données sont intactes : la base de données a été remise dans son état d'avant la mise à jour. Réinstallez la version précédente ou contactez le support.
+fr.RollingBack=La mise à jour n'a pas réussi. Retour au programme précédent et aux données d'avant…
+fr.UpdateFailDesc=Le programme précédent et les données d'avant la mise à jour sont de retour. Le serveur fonctionne, vous pouvez continuer à travailler.
+fr.UpdateFailDown=Les données sont conservées, mais le serveur n'a pas répondu après le retour au programme précédent. Redémarrez l'ordinateur puis relancez ce programme d'installation. Si le problème continue, contactez le support.
+fr.MoveFailed=Impossible de mettre de côté le programme actuel avant la mise à jour ; rien n'a été modifié. Fermez les fenêtres ouvertes, redémarrez l'ordinateur puis réessayez.
 fr.StopFailed=Impossible d'arrêter les services Wakalati pour la mise à jour. Redémarrez l'ordinateur puis réessayez.
 fr.Err_E_BOOTSTRAP_USERNAME=Nom d'utilisateur du gérant incorrect.
 fr.Err_E_BOOTSTRAP_PASSWORD=Mot de passe du gérant trop court.
@@ -225,6 +231,19 @@ Filename: "{app}\desktop\Alyassir.exe"; Description: "{cm:LaunchProgram,{cm:AppT
 ; Removes the Windows services and the firewall rule. The data folder is always kept.
 Filename: "{app}\server\node.exe"; Parameters: """{app}\server\dist\setup\cli.js"" unprovision --app-dir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "Unprovision"; Check: IsServerMode
 
+[UninstallDelete]
+; What a cut update can leave behind (see "Update with a way back" below).
+Type: filesandordirs; Name: "{app}\server.prev"
+Type: filesandordirs; Name: "{app}\pgsql.prev"
+Type: filesandordirs; Name: "{app}\service.prev"
+Type: filesandordirs; Name: "{app}\desktop.prev"
+Type: filesandordirs; Name: "{app}\server.failed"
+Type: filesandordirs; Name: "{app}\pgsql.failed"
+Type: filesandordirs; Name: "{app}\service.failed"
+Type: files; Name: "{app}\update-pending.json"
+Type: files; Name: "{app}\update-pending.json.new"
+Type: files; Name: "{app}\update-started.txt"
+
 [Code]
 var
   ModePage: TInputOptionWizardPage;
@@ -242,6 +261,10 @@ var
   ResultText: String;
   { Agency page values, copied when Next is clicked: later reads of the page can lose Arabic letters. }
   AgencyName, ManagerName, ManagerPassword, BackupFolder: String;
+  { Update with a way back: the program folder, and whether the old program is aside right now. }
+  UpdateDir: String;
+  OldProgramAside: Boolean;
+  RollbackFailed: Boolean;
 
 function StateFile: String;
 begin
@@ -502,19 +525,270 @@ begin
   end;
 end;
 
-{ Update: the services must stop so their program files can be replaced. }
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ ---- Update with a way back (owner decision 28/12/2026) ----
+  Before the new files are copied, the folders of the server program are renamed to "*.prev" (a rename
+  is immediate and complete, even in a power cut) and the desktop program is copied to "desktop.prev".
+  - The update succeeds: the "*.prev" folders are deleted.
+  - It fails, or setup is closed in the middle: the helper puts the database back, the "*.prev" folders
+    take their names again, and the old server is started and tested.
+  - The computer stops in the middle: "update-pending.json" is still there next time, so this setup
+    knows that "*.prev" is the good program, and starts the update again from it.
+  See apps/server/src/setup/update-marker.ts for the two small files. }
+
+function MarkerFile: String;
+begin
+  Result := UpdateDir + '\update-pending.json';
+end;
+
+function StartedFile: String;
+begin
+  Result := UpdateDir + '\update-started.txt';
+end;
+
+function ServerPart(I: Integer): String;
+begin
+  case I of
+    0: Result := UpdateDir + '\server';
+    1: Result := UpdateDir + '\pgsql';
+  else
+    Result := UpdateDir + '\service';
+  end;
+end;
+
+function DesktopExe: String;
+begin
+  Result := UpdateDir + '\desktop\Alyassir.exe';
+end;
+
+function OldDesktopExe: String;
+begin
+  Result := UpdateDir + '\desktop.prev\Alyassir.exe';
+end;
+
+{ An antivirus can hold a file for a few seconds after the services stop: try again for 20 seconds. }
+function MoveFolder(FromDir, ToDir: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to 40 do
+  begin
+    if RenameFile(FromDir, ToDir) then
+    begin
+      Log('Moved ' + FromDir + ' to ' + ToDir);
+      Result := True;
+      Exit;
+    end;
+    Sleep(500);
+  end;
+  Log('Could NOT move ' + FromDir + ' to ' + ToDir);
+end;
+
+function RemoveFolder(Dir: String): Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to 20 do
+  begin
+    if not DirExists(Dir) then Break;
+    if not DelTree(Dir, True, True, True) then Sleep(500);
+  end;
+  Result := not DirExists(Dir);
+  if not Result then Log('Could NOT remove ' + Dir);
+end;
+
+{ False when the server program is still running afterwards. }
+function StopServices: Boolean;
 var
   Code: Integer;
 begin
-  Result := '';
-  if not IsUpgrade then Exit;
   Exec('powershell.exe', '-NoProfile -NonInteractive -Command "Stop-Service -Name AlyassirServer -Force -ErrorAction SilentlyContinue; ' +
     'Stop-Service -Name AlyassirPostgres -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; ' +
     'if ((Get-Service AlyassirServer -ErrorAction SilentlyContinue).Status -eq ''Running'') { exit 4 }"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
-  if Code = 4 then
+  Result := Code <> 4;
+end;
+
+procedure StartServices;
+var
+  Code: Integer;
+begin
+  Exec('powershell.exe', '-NoProfile -NonInteractive -Command "Start-Service -Name AlyassirPostgres -ErrorAction SilentlyContinue; ' +
+    'Start-Service -Name AlyassirServer -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ Without the helper (setup closed before it was copied): the services run and the port answers. }
+function ServerAnswers: Boolean;
+var
+  Code: Integer;
+begin
+  if not Exec('powershell.exe', '-NoProfile -NonInteractive -Command "$port = (Get-Content -Raw -LiteralPath ''' + StateFile + ''' | ConvertFrom-Json).port; ' +
+    'for ($i = 0; $i -lt 60; $i++) { try { $c = New-Object System.Net.Sockets.TcpClient; $c.Connect(''127.0.0.1'', $port); $c.Close(); exit 0 } catch { Start-Sleep -Seconds 2 } }; exit 1"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := -1;
+  Result := Code = 0;
+end;
+
+{ Runs one command of the setup helper that lies in this folder. True when it succeeded. }
+function RunHelper(Folder, Command: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := False;
+  if not (FileExists(Folder + '\node.exe') and FileExists(Folder + '\dist\setup\cli.js')) then Exit;
+  if not Exec(Folder + '\node.exe', '"' + Folder + '\dist\setup\cli.js" ' + Command + ' --app-dir "' + UpdateDir + '"',
+    ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := -1;
+  Log('Setup helper ' + Command + ': exit code ' + IntToStr(Code));
+  Result := Code = 0;
+end;
+
+{ The old program aside. False when a folder is held by something; if OldProgramAside is already True then,
+  a part of it was moved and the caller puts everything back. }
+function PutOldProgramAside: Boolean;
+var
+  I: Integer;
+  Cut: Boolean;
+begin
+  Result := False;
+  { An earlier update was cut before the new program ever worked: "*.prev" is the good program. }
+  Cut := FileExists(MarkerFile) and (not FileExists(StartedFile));
+  if Cut then
+    Log('An earlier update was cut: starting again from the program it had put aside')
+  else
+  begin
+    DeleteFile(MarkerFile);
+    DeleteFile(StartedFile);
+  end;
+  for I := 0 to 2 do
+  begin
+    RemoveFolder(ServerPart(I) + '.failed');
+    if DirExists(ServerPart(I) + '.prev') then
+    begin
+      if Cut then
+      begin
+        { What the cut update had begun to copy. }
+        if not RemoveFolder(ServerPart(I)) then Exit;
+      end
+      else
+      begin
+        { Left by a finished update: renamed first, so that a folder half deleted is never taken for a program. }
+        if not MoveFolder(ServerPart(I) + '.prev', ServerPart(I) + '.failed') then Exit;
+        RemoveFolder(ServerPart(I) + '.failed');
+      end;
+    end;
+  end;
+  if not Cut then
+    RemoveFolder(UpdateDir + '\desktop.prev');
+  if (not FileExists(MarkerFile)) and (not SaveStringToFile(MarkerFile, '{}', False)) then Exit;
+  OldProgramAside := True;
+  for I := 0 to 2 do
+    if DirExists(ServerPart(I)) and (not DirExists(ServerPart(I) + '.prev')) then
+      if not MoveFolder(ServerPart(I), ServerPart(I) + '.prev') then Exit;
+  { The desktop program may be open: copied, not moved. Complete or absent (copied under another name first). }
+  if FileExists(DesktopExe) and (not FileExists(OldDesktopExe)) then
+  begin
+    ForceDirectories(UpdateDir + '\desktop.prev');
+    if not CopyFile(DesktopExe, UpdateDir + '\desktop.prev\copy.tmp', False) then Exit;
+    if not RenameFile(UpdateDir + '\desktop.prev\copy.tmp', OldDesktopExe) then Exit;
+  end;
+  Result := True;
+end;
+
+{ Everything back as before the update. True when the old server runs and answers. }
+function RollBackUpdate: Boolean;
+var
+  I: Integer;
+  Marker: AnsiString;
+  DataOk, FilesOk, Answers: Boolean;
+begin
+  OldProgramAside := False;
+  Log('Going back to the program from before the update');
+  { 1. The database and the service file, with the new program (it knows the backup). }
+  Marker := '';
+  LoadStringFromFile(MarkerFile, Marker);
+  DataOk := Pos('"changing"', String(Marker)) = 0;
+  if not DataOk then
+    DataOk := RunHelper(ServerPart(0), 'rollback-update');
+  if not DataOk then
+  begin
+    { The old program cannot open this database: everything stays, and running this setup again goes on from here. }
+    Log('The database is not back as before: the old program is kept aside');
+    StartServices;
+    Result := False;
+    Exit;
+  end;
+  { 2. The program files. }
+  StopServices;
+  FilesOk := True;
+  for I := 0 to 2 do
+    if DirExists(ServerPart(I) + '.prev') then
+    begin
+      RemoveFolder(ServerPart(I) + '.failed');
+      if DirExists(ServerPart(I)) then
+        MoveFolder(ServerPart(I), ServerPart(I) + '.failed');
+      if not MoveFolder(ServerPart(I) + '.prev', ServerPart(I)) then
+        FilesOk := False;
+    end;
+  if FileExists(OldDesktopExe) then
+  begin
+    if CopyFile(OldDesktopExe, DesktopExe, False) then
+      RemoveFolder(UpdateDir + '\desktop.prev')
+    else
+      Log('The old desktop program could not be copied back');
+  end;
+  { 3. The old server, tested by the new helper (the old one may not know how). }
+  Answers := RunHelper(ServerPart(0) + '.failed', 'start-previous');
+  if not Answers then
+  begin
+    StartServices;
+    Answers := ServerAnswers;
+  end;
+  if FilesOk then
+  begin
+    DeleteFile(MarkerFile);
+    DeleteFile(StartedFile);
+  end;
+  for I := 0 to 2 do
+    RemoveFolder(ServerPart(I) + '.failed');
+  Result := FilesOk and Answers;
+  if Result then
+    Log('Back to the program from before the update: the server answers')
+  else
+    Log('Back to the program from before the update: NOT confirmed');
+end;
+
+{ The update is finished: what was kept to go back is not needed any more. }
+procedure ForgetOldProgram;
+var
+  I: Integer;
+begin
+  OldProgramAside := False;
+  for I := 0 to 2 do
+    RemoveFolder(ServerPart(I) + '.prev');
+  RemoveFolder(UpdateDir + '\desktop.prev');
+end;
+
+{ Update: the services must stop so their program files can be moved and replaced. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if (not IsUpgrade) or OldProgramAside then Exit;
+  UpdateDir := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  if not StopServices then
+  begin
+    StartServices;
     Result := CustomMessage('StopFailed');
+    Exit;
+  end;
+  if not PutOldProgramAside then
+  begin
+    if OldProgramAside then
+      RollBackUpdate
+    else
+      StartServices;
+    Result := CustomMessage('MoveFailed');
+  end;
 end;
 
 function ErrorText(Code: String): String;
@@ -605,10 +879,14 @@ begin
   DeleteFile(ExpandConstant('{tmp}\bootstrap.txt'));
   Log('Setup helper exit code: ' + IntToStr(Code));
 
-  if (Code = 0) and (GetIniString('result', 'ok', '0', Ini) = '1') then
+  { An update is finished when the helper has removed its marker: from then on never go back. }
+  if (GetIniString('result', 'ok', '0', Ini) = '1') and ((Code = 0) or (IsUpgrade and (not FileExists(MarkerFile)))) then
   begin
     if IsUpgrade then
+    begin
+      ForgetOldProgram;
       ResultPage.Caption := CustomMessage('UpdateDoneTitle');
+    end;
     if IsRestoreMode then
       ResultPage.Caption := CustomMessage('RestoreDoneTitle');
     Urls := '';
@@ -633,8 +911,13 @@ begin
     Step := GetIniString('result', 'step', '-', Ini);
     if IsUpgrade then
     begin
+      WizardForm.StatusLabel.Caption := CustomMessage('RollingBack');
+      RollbackFailed := not RollBackUpdate;
       ResultPage.Caption := CustomMessage('UpdateFailTitle');
-      ResultPage.Description := CustomMessage('UpdateFailDesc');
+      if RollbackFailed then
+        ResultPage.Description := CustomMessage('UpdateFailDown')
+      else
+        ResultPage.Description := CustomMessage('UpdateFailDesc');
     end
     else
     begin
@@ -643,6 +926,8 @@ begin
     end;
     ResultText := ErrorText(ErrCode) + #13#10#13#10 + FmtMessage(CustomMessage('FailCode'), [ErrCode, Step]) + #13#10 +
       FmtMessage(CustomMessage('FailLog'), [AddBackslash(DataDir) + 'logs\setup.log']);
+    if IsUpgrade then
+      ResultText := ResultPage.Description + #13#10#13#10 + ResultText;
     Log('Setup FAILED: ' + ErrCode + ' at ' + Step);
     SuppressibleMsgBox(ResultText, mbCriticalError, MB_OK, IDOK);
   end;
@@ -660,21 +945,36 @@ begin
     ResultPage.RichEditViewer.Text := ResultText;
 end;
 
-{ Non-zero exit code for automated tests when the server could not be set up. }
+{ Non-zero exit code for automated tests when the server could not be set up: 10, or 11 when the old
+  program could not be put back to work after a failed update. }
 function GetCustomSetupExitCode: Integer;
 begin
-  if ProvisionFailed then
+  if RollbackFailed then
+    Result := 11
+  else if ProvisionFailed then
     Result := 10
   else
     Result := 0;
 end;
 
 { After a failed FIRST installation, remove the installed files too, so nothing is left behind.
-  Never after a failed update: the existing installation and its data must stay. }
+  Never after a failed update: the existing installation and its data must stay. An update closed or
+  stopped before its end (Cancel, a file that cannot be copied) goes back to the old program here. }
 procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
+  if OldProgramAside then
+  begin
+    RollbackFailed := not RollBackUpdate;
+    if not WizardSilent then
+    begin
+      if RollbackFailed then
+        MsgBox(CustomMessage('UpdateFailDown'), mbError, MB_OK)
+      else
+        MsgBox(CustomMessage('UpdateFailDesc'), mbInformation, MB_OK);
+    end;
+  end;
   if ProvisionFailed and (not IsUpgrade) then
     Exec(ExpandConstant('{uninstallexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewNoWait, Code);
 end;

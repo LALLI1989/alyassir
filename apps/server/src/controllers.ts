@@ -8,6 +8,7 @@ import {
   newRecoveryCodeSchema,
   recoverManagerSchema,
   createEditRequestSchema,
+  confirmClockSchema,
   createThreadSchema,
   createUserSchema,
   decideEditRequestSchema,
@@ -35,6 +36,8 @@ import { REPORT_CONTROLLERS } from "./controllers-reports";
 import { BACKUP_CONTROLLERS } from "./controllers-backups";
 import { HISTORICAL_CONTROLLERS } from "./controllers-historical";
 import { CORRECTIONS_CONTROLLERS } from "./controllers-corrections";
+import { AllowedWhenClockDoubtful } from "./clock/clock.guard";
+import { ClockService } from "./clock/clock.service";
 import { AllowedDuringUsbBlock } from "./backups/maintenance.guard";
 import { AllowedBeforeGoLive } from "./historical/historical.guard";
 import { AuthService } from "./auth/auth.service";
@@ -59,6 +62,7 @@ export class SystemController {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(SystemService) private readonly system: SystemService,
+    @Inject(ClockService) private readonly clock: ClockService,
   ) {}
 
   /** Used by the installer and by the desktop app before signing in. */
@@ -81,10 +85,30 @@ export class SystemController {
   async info(): Promise<SystemInfoDto> {
     return { app: "alyassir", serverVersion: SERVER_VERSION, minClientVersion: await this.system.minClientVersion() };
   }
+
+  /** Every screen shows a red bar while the server's clock is doubtful (28/12/2026). */
+  @Authenticated()
+  @AllowedDuringUsbBlock()
+  @AllowedBeforeGoLive()
+  @Get("system/clock")
+  clockState() {
+    return this.clock.view();
+  }
+
+  @ManagerOnly()
+  @AllowedDuringUsbBlock()
+  @AllowedBeforeGoLive()
+  @AllowedWhenClockDoubtful()
+  @Post("system/clock/confirm")
+  @HttpCode(200)
+  confirmClock(@Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
+    return this.clock.confirm(ctx, user, parse(confirmClockSchema, body).password);
+  }
 }
 
 @AllowedDuringUsbBlock()
 @AllowedBeforeGoLive()
+@AllowedWhenClockDoubtful()
 @Controller("auth")
 export class AuthController {
   constructor(
@@ -131,6 +155,7 @@ export class AuthController {
 
 @AllowedDuringUsbBlock()
 @AllowedBeforeGoLive()
+@AllowedWhenClockDoubtful()
 @Controller("me")
 export class MeController {
   constructor(
@@ -339,6 +364,7 @@ export class MessagesController {
   }
 
   @Authenticated()
+  @AllowedWhenClockDoubtful()
   @Post("threads/:id/read")
   @HttpCode(204)
   async read(@Param("id", uuid) id: string, @CurrentUser() user: AuthUser): Promise<void> {

@@ -104,17 +104,19 @@ async function withSuper<T>(cfg: BackupConfig, fn: (c: Client) => Promise<T>): P
 
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-/**
- * Replaces the database by the content of a dump, then brings it to this program's version
- * (migrations). Every connection to the old database is closed first.
- */
-export async function restoreDatabase(cfg: BackupConfig, file: string): Promise<void> {
+/** Replaces the database by the content of a dump, exactly as it was. Every connection to the old one is closed first. */
+export async function loadDump(cfg: BackupConfig, file: string): Promise<void> {
   await withSuper(cfg, async (c) => {
     await c.query(`DROP DATABASE IF EXISTS ${ident(cfg.dbName)} WITH (FORCE)`);
     await c.query(`CREATE DATABASE ${ident(cfg.dbName)} OWNER ${ident(cfg.dbOwner)} ENCODING 'UTF8' TEMPLATE template0`);
     await c.query(`REVOKE ALL ON DATABASE ${ident(cfg.dbName)} FROM PUBLIC`);
     await c.query(`GRANT CONNECT ON DATABASE ${ident(cfg.dbName)} TO ${ident(APP_ROLE)}`);
   });
-  await runTool(cfg, "pg_restore", ["-d", cfg.dbName, "--exit-on-error", file]);
+  await runTool(cfg, "pg_restore", ["-d", cfg.dbName, "--exit-on-error", file], 1_800_000);
+}
+
+/** Replaces the database by the content of a dump, then brings it to this program's version (migrations). */
+export async function restoreDatabase(cfg: BackupConfig, file: string): Promise<void> {
+  await loadDump(cfg, file);
   await migrate(cfg.ownerUrl);
 }

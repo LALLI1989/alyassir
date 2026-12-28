@@ -231,19 +231,6 @@ Filename: "{app}\desktop\Alyassir.exe"; Description: "{cm:LaunchProgram,{cm:AppT
 ; Removes the Windows services and the firewall rule. The data folder is always kept.
 Filename: "{app}\server\node.exe"; Parameters: """{app}\server\dist\setup\cli.js"" unprovision --app-dir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "Unprovision"; Check: IsServerMode
 
-[UninstallDelete]
-; What a cut update can leave behind (see "Update with a way back" below).
-Type: filesandordirs; Name: "{app}\server.prev"
-Type: filesandordirs; Name: "{app}\pgsql.prev"
-Type: filesandordirs; Name: "{app}\service.prev"
-Type: filesandordirs; Name: "{app}\desktop.prev"
-Type: filesandordirs; Name: "{app}\server.failed"
-Type: filesandordirs; Name: "{app}\pgsql.failed"
-Type: filesandordirs; Name: "{app}\service.failed"
-Type: files; Name: "{app}\update-pending.json"
-Type: files; Name: "{app}\update-pending.json.new"
-Type: files; Name: "{app}\update-started.txt"
-
 [Code]
 var
   ModePage: TInputOptionWizardPage;
@@ -933,6 +920,17 @@ begin
   end;
 end;
 
+function LeftoverName(I: Integer): String;
+begin
+  case I of
+    0: Result := 'server';
+    1: Result := 'pgsql';
+    2: Result := 'service';
+  else
+    Result := 'desktop';
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and IsServerMode then
@@ -943,6 +941,25 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = ResultPage.ID then
     ResultPage.RichEditViewer.Text := ResultText;
+end;
+
+{ What a cut update can leave behind goes with the program. Never through [UninstallDelete]: Inno Setup also
+  runs that section when an installation stops while copying, and it would delete the old program kept aside. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Dir: String;
+  I: Integer;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  Dir := ExpandConstant('{app}');
+  for I := 0 to 3 do
+  begin
+    DelTree(Dir + '\' + LeftoverName(I) + '.prev', True, True, True);
+    DelTree(Dir + '\' + LeftoverName(I) + '.failed', True, True, True);
+  end;
+  DeleteFile(Dir + '\update-pending.json');
+  DeleteFile(Dir + '\update-pending.json.new');
+  DeleteFile(Dir + '\update-started.txt');
 end;
 
 { Non-zero exit code for automated tests when the server could not be set up: 10, or 11 when the old

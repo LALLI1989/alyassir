@@ -320,9 +320,12 @@ try {
     $moved = 0
     try {
       Set-Date (Get-Date).AddMinutes(20) | Out-Null; $moved = 20
+      # Node.js itself goes on with the right time for up to a minute (see clock.service.ts); then signed out, like everybody.
+      $noticed = Wait-Until { (Api "GET" "/api/system/clock" $null (Login "gerant" $ManagerPass).body.accessToken).body.doubtful -eq $true } 90
+      Check $noticed "the clock jumps 20 minutes ahead - noticed within a minute"
       $token = (Login "gerant" $ManagerPass).body.accessToken
       $refused = & $client 1 $token
-      Check ($refused.status -eq 423 -and $refused.body.code -eq "CLOCK_DOUBTFUL") "the clock jumps 20 minutes ahead - a new client is refused"
+      Check ($refused.status -eq 423 -and $refused.body.code -eq "CLOCK_DOUBTFUL") "a new client is refused (answer $($refused.status) $($refused.body.code))"
       Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "jump") "the screens say why"
       Check ((Api "GET" "/api/clients" $null $token).status -eq 200) "reading still works"
       Set-Date (Get-Date).AddMinutes(-20) | Out-Null; $moved = 0
@@ -334,7 +337,7 @@ try {
       Start-Service AlyassirServer
       Check (Wait-Until { $x = Health; $x -and $x.status -eq "ok" } 120) "the server starts with yesterday's date"
       $token = (Login "gerant" $ManagerPass).body.accessToken
-      Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "back") "it notices that the date went back while it was off"
+      Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "back") "it notices that the date went back while it was off (yesterday)"
       Check ((& $client 2 $token).body.code -eq "CLOCK_DOUBTFUL") "a new client is refused"
       $ok = Api "POST" "/api/system/clock/confirm" @{ password = $ManagerPass } $token
       Check ($ok.status -eq 200 -and $ok.body.doubtful -eq $false) "the manager confirms the clock with his password"

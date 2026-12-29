@@ -682,6 +682,16 @@ begin
   Result := True;
 end;
 
+function SameFile(A, B: String): Boolean;
+begin
+  Result := False;
+  try
+    Result := FileExists(A) and FileExists(B) and (GetSHA256OfFile(A) = GetSHA256OfFile(B));
+  except
+    Log('Could not compare ' + A + ' and ' + B + ': ' + GetExceptionMessage);
+  end;
+end;
+
 { Everything back as before the update. True when the old server runs and answers. }
 function RollBackUpdate: Boolean;
 var
@@ -719,7 +729,8 @@ begin
     end;
   if FileExists(OldDesktopExe) then
   begin
-    if CopyFile(OldDesktopExe, DesktopExe, False) then
+    { Often never replaced: something held it, which is why setup stopped. }
+    if SameFile(OldDesktopExe, DesktopExe) or CopyFile(OldDesktopExe, DesktopExe, False) then
       RemoveFolder(UpdateDir + '\desktop.prev')
     else
       Log('The old desktop program could not be copied back');

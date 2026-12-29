@@ -32,7 +32,11 @@ export class ClockService implements OnApplicationBootstrap, OnApplicationShutdo
   private doubtSince: Date | null = null;
   private writing: Promise<void> = Promise.resolve();
 
-  /** The clock of the computer. Tests replace it. */
+  /**
+   * The clock of the computer. On Windows Node.js follows a change backwards at once, but goes on with
+   * the right time for up to a minute after a jump ahead: the jump is noticed when dates would become
+   * wrong, not before. Tests replace it.
+   */
   now: () => number = () => Date.now();
   /**
    * Milliseconds that really passed, whatever happens to the clock: two counters of the computer,

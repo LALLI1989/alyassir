@@ -314,12 +314,20 @@ try {
     $token = Check-NewVersion "cut in the middle of the database, then again"
 
     Write-Host "`n=== 14. A wrong clock on the server computer ==="
-    Stop-Service w32time -Force -ErrorAction SilentlyContinue
+    # Windows and the virtual machine must not put the clock right by themselves in the middle of the test
+    # (seen on 29/12/2026: "yesterday" lasted less than 2 seconds).
+    foreach ($s in @("vmictimesync", "w32time")) {
+      Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
+      Stop-Service $s -Force -ErrorAction SilentlyContinue
+    }
+    # The real time, whatever the clock shows.
+    $realStart = Get-Date; $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $setClock = { param($minutes) Set-Date ($realStart + $watch.Elapsed).AddMinutes($minutes) | Out-Null }
+    $clockIs = { param($minutes) [math]::Abs(((Get-Date) - ($realStart + $watch.Elapsed)).TotalMinutes - $minutes) -lt 2 }
     $client = { param($n, $t) Api "POST" "/api/clients" @{ kind = "individual"; fullName = "Client HORLOGE"; idType = "cin"; idNumber = "HO10000$n"; phone = "0661234567" } $t }
     Check ((Api "GET" "/api/system/clock" $null $token).body.doubtful -eq $false) "the clock is trusted after the update"
-    $moved = 0
     try {
-      Set-Date (Get-Date).AddMinutes(20) | Out-Null; $moved = 20
+      & $setClock 20
       # Node.js itself goes on with the right time for up to a minute (see clock.service.ts); then signed out, like everybody.
       $noticed = Wait-Until { (Api "GET" "/api/system/clock" $null (Login "gerant" $ManagerPass).body.accessToken).body.doubtful -eq $true } 90
       Check $noticed "the clock jumps 20 minutes ahead - noticed within a minute"
@@ -328,22 +336,24 @@ try {
       Check ($refused.status -eq 423 -and $refused.body.code -eq "CLOCK_DOUBTFUL") "a new client is refused (answer $($refused.status) $($refused.body.code))"
       Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "jump") "the screens say why"
       Check ((Api "GET" "/api/clients" $null $token).status -eq 200) "reading still works"
-      Set-Date (Get-Date).AddMinutes(-20) | Out-Null; $moved = 0
+      & $setClock 0
       $token = (Login "gerant" $ManagerPass).body.accessToken
       Check ((& $client 1 $token).status -eq 201) "the clock is right again - work goes on by itself"
 
       Stop-Service AlyassirServer
-      Set-Date (Get-Date).AddDays(-1) | Out-Null; $moved = -1440
+      & $setClock (-1440)
       Start-Service AlyassirServer
       Check (Wait-Until { $x = Health; $x -and $x.status -eq "ok" } 120) "the server starts with yesterday's date"
       $token = (Login "gerant" $ManagerPass).body.accessToken
-      Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "back") "it notices that the date went back while it was off (yesterday)"
+      $seen = (Api "GET" "/api/system/clock" $null $token).body
+      Check (& $clockIs (-1440)) "the test computer itself still shows yesterday ($(Get-Date -Format s))"
+      Check ($seen.reason -eq "back") "it notices that the date went back while it was off (yesterday; reason $($seen.reason), server $($seen.serverTime))"
       Check ((& $client 2 $token).body.code -eq "CLOCK_DOUBTFUL") "a new client is refused"
       $ok = Api "POST" "/api/system/clock/confirm" @{ password = $ManagerPass } $token
       Check ($ok.status -eq 200 -and $ok.body.doubtful -eq $false) "the manager confirms the clock with his password"
       Check ((& $client 2 $token).status -eq 201) "work goes on"
     } finally {
-      if ($moved -ne 0) { Set-Date (Get-Date).AddMinutes(-$moved) | Out-Null }
+      & $setClock 0
     }
     Wipe-Everything
   }

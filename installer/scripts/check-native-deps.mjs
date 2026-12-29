@@ -12,7 +12,7 @@ if (!stage) throw new Error("Usage: node check-native-deps.mjs <stage folder>");
 const WINDOWS = new Set(
   `advapi32 bcrypt bcryptprimitives cfgmgr32 combase comctl32 comdlg32 crypt32 cryptbase dbghelp dnsapi dwmapi dwrite d2d1 d3d11
    dxgi gdi32 gdiplus imm32 iphlpapi kernel32 kernelbase mpr mscoree msimg32 msvcrt mswsock ncrypt netapi32 normaliz ntdll ole32
-   oleaut32 oleacc powrprof propsys psapi rpcrt4 secur32 setupapi shcore shell32 shlwapi synchronization ucrtbase urlmon user32
+   oleaut32 oleacc pdh powrprof propsys psapi rpcrt4 secur32 setupapi shcore shell32 shlwapi synchronization ucrtbase urlmon user32
    userenv uxtheme version wer winhttp wininet winmm winspool.drv wintrust wldap32 ws2_32 wsock32 wtsapi32`
     .split(/\s+/)
     .filter(Boolean),

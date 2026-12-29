@@ -1,5 +1,5 @@
 /**
- * Backup rules (SPEC 20, 20.1 and owner decisions of 29/10/2026), in Casablanca time. Pure functions.
+ * Backup rules (SPEC 20, 20.1, owner decisions of 29/10/2026 and 29/12/2026), in Casablanca time. Pure functions.
  * - Hourly: on working days, every full hour from the start to the end of the working hours.
  * - Daily: once a day after the end of the working hours (or at the first start after that).
  * - USB: once a month, first Friday at the USB time: a reminder, then blocking from the start of the
@@ -20,6 +20,14 @@ export const DEFAULT_WORK_HOURS: WorkHours = { days: [1, 2, 3, 4, 5, 6], start: 
 export const HOURLY_KEEP_DAYS = 30;
 export const DAILY_KEEP_MONTHS = 6;
 export const USB_KEEP_COPIES = 6;
+/** Below this much free space on the server's disk, the manager is warned. */
+export const DISK_LOW_BYTES = 5_000_000_000;
+/** Above this part of the Google space, the manager is warned (weeks before it is full). */
+export const DRIVE_LOW_PART = 0.8;
+/** A backup needs some time to reach Google: a newer one is not expected there yet. */
+export const UPLOAD_TIME_MS = 2 * 3_600_000;
+/** After this many days without a good look at Google Drive, the manager sees a red bar. */
+export const LOOK_LATE_DAYS = 14;
 
 const clockFormat = new Intl.DateTimeFormat("en-US", {
   timeZone: BUSINESS_TIME_ZONE,
@@ -146,11 +154,27 @@ export function isExpired(kind: "hourly" | "daily" | "manual" | "safety" | "usb"
   return fileDay < monthsBefore(today, DAILY_KEEP_MONTHS);
 }
 
-/** Of the USB copies on the key (names sort by date), the ones to remove so the newest `keep` stay. */
+/**
+ * Of the USB copies on the key (names sort by date), the ones to remove. The newest `keep` stay, and the
+ * last one of each of the `keep` latest months: a copy every day must not push out the older months.
+ */
 export function usbCopiesToRemove(names: readonly string[], keep = USB_KEEP_COPIES): string[] {
-  const sorted = [...names].sort();
-  return sorted.slice(0, Math.max(0, sorted.length - keep));
+  const newest = [...names].sort().reverse();
+  const stay = new Set(newest.slice(0, keep));
+  const months = new Set<string>();
+  for (const name of newest) {
+    const month = parseBackupFileName(name)?.day.slice(0, 7);
+    if (!month || months.has(month)) continue;
+    if (months.size === keep) break;
+    months.add(month);
+    stay.add(name);
+  }
+  return newest.filter((n) => !stay.has(n)).reverse();
 }
+
+/** A backup locked with the code ends in ".dump.enc". */
+export const LOCKED_SUFFIX = ".enc";
+export const isLockedName = (name: string): boolean => name.endsWith(`.dump${LOCKED_SUFFIX}`);
 
 /** File name of a backup: kind and Casablanca time, so names sort by date. */
 export function backupFileName(kind: "hourly" | "daily" | "manual" | "safety" | "usb", at: Date): string {
@@ -163,7 +187,7 @@ export function backupFileName(kind: "hourly" | "daily" | "manual" | "safety" | 
 
 /** The kind and day written in a backup file name, or null for any other file. */
 export function parseBackupFileName(name: string): { kind: "hourly" | "daily" | "manual" | "safety" | "usb"; day: string } | null {
-  const m = /^alyassir-(hourly|daily|manual|safety|usb)-(\d{4}-\d{2}-\d{2})(?:-\d{4,6})?\.dump$/.exec(name);
+  const m = /^alyassir-(hourly|daily|manual|safety|usb)-(\d{4}-\d{2}-\d{2})(?:-\d{4,6})?\.dump(?:\.enc)?$/.exec(name);
   if (!m) return null;
   return { kind: m[1] as "hourly", day: m[2] as string };
 }
@@ -184,4 +208,35 @@ export function driveCheckDue(today: string, workDays: readonly number[], confir
     if (workDays.includes(isoWeekday(d))) return true;
   }
   return false;
+}
+
+/**
+ * The manager typed the day of the newest backup he saw at drive.google.com (null: he found none).
+ * `expected` is the day of the newest backup old enough to be there; null when the server has none.
+ */
+export function seenBackupIsRecent(seen: string | null, expected: string | null): boolean {
+  if (expected === null) return true;
+  return seen !== null && seen >= expected;
+}
+
+/** Two weeks without a good look at Google Drive (`since`: the last good look, or the installation). */
+export function driveLookLate(today: string, since: string): boolean {
+  return since <= addDays(today, -LOOK_LATE_DAYS);
+}
+
+/**
+ * Weekly test restore: once a week, outside the working hours; from Wednesday on at any time (the server
+ * may be off every evening). A failed test is tried again the next day.
+ */
+export function restoreTestDue(now: Date, wh: WorkHours, okWeek: string | null, lastTryDay: string | null): boolean {
+  const c = localClock(now);
+  const monday = weekMonday(c.day);
+  if (okWeek === monday || lastTryDay === c.day) return false;
+  const working = isWorkingDay(c.day, wh) && minutes(c.time) >= minutes(wh.start) && minutes(c.time) < minutes(wh.end);
+  return !working || c.weekday >= 3;
+}
+
+/** The Google space is nearly used by the backups, or the server's disk is nearly full. */
+export function spaceIsLow(s: { usedBytes: number; quotaBytes: number; freeBytes: number | null }): { drive: boolean; disk: boolean } {
+  return { drive: s.usedBytes >= s.quotaBytes * DRIVE_LOW_PART, disk: s.freeBytes !== null && s.freeBytes < DISK_LOW_BYTES };
 }

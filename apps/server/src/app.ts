@@ -32,7 +32,10 @@ import { SmsJobs } from "./followup/sms-jobs";
 import { SmsService } from "./followup/sms.service";
 import { DashboardService } from "./reports/dashboard.service";
 import { ReportsService } from "./reports/reports.service";
-import { BACKUP_CONFIG, BackupsService } from "./backups/backups.service";
+import { BACKUP_CONFIG } from "./backups/backup-config";
+import { BackupsService } from "./backups/backups.service";
+import { BackupCodeService } from "./backups/code.service";
+import { WatchService } from "./backups/watch.service";
 import { BackupJobs } from "./backups/backup-jobs";
 import { MaintenanceGuard } from "./backups/maintenance.guard";
 import { UsbService } from "./backups/usb.service";
@@ -103,9 +106,11 @@ export class AppModule {
         SmsJobs,
         ReportsService,
         DashboardService,
+        BackupCodeService,
         BackupsService,
         DriveService,
         UsbService,
+        WatchService,
         BackupJobs,
         HistoricalService,
         CorrectionsService,

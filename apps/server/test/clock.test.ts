@@ -154,7 +154,7 @@ describe("after a restart", () => {
 describe("old backups", () => {
   const file = (kind: "hourly" | "daily", day: string, hour = ""): BackupFile => {
     const name = `alyassir-${kind}-${day}${hour ? `-${hour}00` : ""}.dump`;
-    return { id: name, name, kind, place: "drive", at: `${day}T00:00:00.000Z`, sizeBytes: 1, checked: true, path: `/nowhere/${name}`, day };
+    return { id: name, name, kind, place: "drive", at: `${day}T00:00:00.000Z`, sizeBytes: 1, checked: true, locked: false, path: `/nowhere/${name}`, day };
   };
 
   it("with a date years ahead, the newest 24 hourly and 7 daily backups still stay", () => {

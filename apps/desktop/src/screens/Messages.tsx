@@ -126,6 +126,32 @@ function MessageBody({ body, system }: { body: string; system: boolean }) {
       [t("backups.columns.kind"), t(`backups.kinds.${text(p.kind)}`, { defaultValue: text(p.kind) })],
       [t("messages.events.backup_failed.error"), text(p.error)],
     ];
+  } else if (parsed.event === "restore_test_failed") {
+    lines = [
+      [t("messages.events.restore_test_failed.file"), text(p.file)],
+      [t("messages.events.restore_test_failed.error"), text(p.error)],
+    ];
+  } else if (parsed.event === "backup_report" || parsed.event === "backup_space") {
+    const gb = (v: unknown) => (Number(v) / 1_000_000_000).toFixed(1);
+    const at = (v: unknown) => (typeof v === "string" ? formatDateTime(v) : t("messages.events.backup_report.none"));
+    const space: [string, string][] = [
+      [t("messages.events.backup_report.space"), t("backups.space.drive", { used: gb(p.usedBytes), quota: gb(p.quotaBytes) })],
+      ...(p.freeBytes === null || p.freeBytes === undefined ? [] : ([["", t("backups.space.disk", { free: gb(p.freeBytes) })]] as [string, string][])),
+    ];
+    lines =
+      parsed.event === "backup_space"
+        ? space
+        : [
+            [t("messages.events.backup_report.count"), text(p.count)],
+            [t("messages.events.backup_report.last"), at(p.lastAt)],
+            [
+              t("messages.events.backup_report.test"),
+              p.testAt ? t(p.testOk ? "messages.events.backup_report.testOk" : "messages.events.backup_report.testFailed", { time: at(p.testAt) }) : at(null),
+            ],
+            [t("messages.events.backup_report.usb"), at(p.usbAt)],
+            [t("messages.events.backup_report.locked"), t(p.locked ? "messages.events.backup_report.yes" : "messages.events.backup_report.no")],
+            ...space,
+          ];
   } else if (parsed.event === "usb_skipped") {
     lines = [
       [t("messages.events.common.employee"), text(p.employee)],

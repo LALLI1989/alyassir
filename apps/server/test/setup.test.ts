@@ -1,10 +1,14 @@
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { formatBackupCode } from "@alyassir/domain";
+import { newBackupCode } from "../src/backups/code-store";
+import { lockFile } from "../src/backups/lock";
+import { sha256File } from "../src/backups/pg";
 import { parseArgs } from "../src/setup/cli";
-import { lanUrls, localUrl, readBootstrap, readWinswEnv, resultIni } from "../src/setup/common";
+import { lanUrls, localUrl, openRestoreFile, readBootstrap, readWinswEnv, resultIni } from "../src/setup/common";
 import { SetupLog } from "../src/setup/log";
 import { isPortFree, suggestPort } from "../src/setup/ports";
 import { POSTGRES_CONF, winswXml } from "../src/setup/provision";
@@ -156,5 +160,50 @@ describe("installer data file (agency and first manager)", () => {
   it("reads back the environment of a service file (used by the update)", () => {
     const text = winswXml({ nodeExe: "n", mainJs: "m", workDir: "w", logDir: "l", env: { A: "x&y", B: 'q"<' } });
     expect(readWinswEnv(text)).toEqual({ A: "x&y", B: 'q"<' });
+  });
+});
+
+describe("restore as server from a locked backup (owner decision 29/12/2026)", () => {
+  const code = newBackupCode();
+  const dir = mkdtempSync(join(tmpdir(), "restore-"));
+  const plain = join(dir, "a.dump");
+  const locked = join(dir, "alyassir-daily-2026-12-29.dump.enc");
+  const work = join(dir, "work");
+
+  it("reads the code typed in the installer (only for a restore)", () => {
+    const f = join(dir, "bootstrap.txt");
+    const text = `agencyName=\r\nmanagerUsername=\r\nmanagerPassword=\r\nlanguage=ar\r\nbackupDir=${dir}\r\nbackupCode=${code}\r\n`;
+    writeFileSync(f, text);
+    expect(readBootstrap(f, undefined, { restore: true }).backupCode).toBe(code);
+    expect(existsSync(f)).toBe(false);
+    writeFileSync(f, text.replace(code, ""));
+    expect(readBootstrap(f, undefined, { restore: true })).not.toHaveProperty("backupCode");
+  });
+
+  it("opens it with the code, however it is typed, and never writes the code in the log", async () => {
+    writeFileSync(plain, "PGDMP content of the backup");
+    await lockFile(plain, locked, code, await sha256File(plain));
+    const log = new SetupLog(null);
+    const opened = await openRestoreFile(log, locked, formatBackupCode(code).replace(/-/g, " "), work);
+    expect(opened.code).toBe(code);
+    expect(readFileSync(opened.file, "utf8")).toBe("PGDMP content of the backup");
+    expect(log.redact(`code ${code}`)).toBe("code ***");
+    // A backup from before the code needs none.
+    expect(await openRestoreFile(log, plain, undefined, work)).toEqual({ file: plain, code: null });
+  });
+
+  it("refuses a wrong or missing code, and a damaged file, with clear codes; no readable file is left", async () => {
+    const log = new SetupLog(null);
+    for (const typed of [undefined, code.slice(1), newBackupCode()]) {
+      await expect(openRestoreFile(log, locked, typed, work)).rejects.toMatchObject({ code: "E_RESTORE_CODE" });
+    }
+    const bad = join(dir, "bad.dump.enc");
+    const bytes = readFileSync(locked);
+    writeFileSync(bad, bytes.subarray(0, bytes.length - 3));
+    await expect(openRestoreFile(log, bad, code, work)).rejects.toMatchObject({ code: "E_RESTORE_CORRUPT" });
+    writeFileSync(bad, "something else");
+    await expect(openRestoreFile(log, bad, code, work)).rejects.toMatchObject({ code: "E_RESTORE_CORRUPT" });
+    await expect(openRestoreFile(log, join(dir, "none.enc"), code, work)).rejects.toMatchObject({ code: "E_RESTORE_FILE" });
+    expect(existsSync(join(work, "backup.dump"))).toBe(false);
   });
 });

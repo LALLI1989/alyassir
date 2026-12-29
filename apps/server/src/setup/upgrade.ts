@@ -85,6 +85,7 @@ function databaseTools(p: ReturnType<typeof paths>, secrets: Secrets): BackupCon
     dbName: DB_NAME,
     dbOwner: secrets.dbUser,
     internalDir: p.backupDir,
+    keyFile: p.backupKeyFile,
   };
 }
 

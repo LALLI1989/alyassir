@@ -3,7 +3,7 @@
  * the server-computer tool, the Google Drive watch and the weekly "I checked".
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { atLocal } from "@alyassir/domain";
+import { addDays, atLocal, businessDay } from "@alyassir/domain";
 import type { BackupsDto, DriveStateDto, RemindersDto } from "@alyassir/shared";
 import { DriveService } from "../src/backups/drive.service";
 import { resetManagerInDb } from "../src/setup/reset-manager";
@@ -119,8 +119,11 @@ describe("Google Drive watch and the weekly check", () => {
     expect(r.groups[0]?.kind).toBe("drive_check");
     const emp = (await t.login("karima", "secret1")).accessToken;
     expect((await t.call("POST", "/api/backups/drive-checked", { token: emp })).status).toBe(403);
-    const after = (await t.call("POST", "/api/backups/drive-checked", { token: manager })).body as DriveStateDto;
-    expect(after.confirmDue).toBe(false);
+    expect((await t.call("POST", "/api/backups/drive-checked", { token: manager, body: {} })).status).toBe(400);
+    const today = businessDay(new Date());
+    expect((await t.call("POST", "/api/backups/drive-checked", { token: manager, body: { day: addDays(today, 1) } })).body.fields).toEqual({ day: "day_in_future" });
+    const after = (await t.call("POST", "/api/backups/drive-checked", { token: manager, body: { day: today } })).body as DriveStateDto;
+    expect(after).toMatchObject({ confirmDue: false, seenDay: today, seenOk: true, late: false });
     expect(after.confirmedAt).not.toBeNull();
     const r2 = (await t.call("GET", "/api/reminders", { token: manager })).body as RemindersDto;
     expect(r2.groups.find((g) => g.kind === "drive_check")).toBeUndefined();

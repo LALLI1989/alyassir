@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /**
  * All server settings come from environment variables only (SPEC 4.13).
@@ -31,6 +31,8 @@ export interface BackupConfig {
   dbOwner: string;
   /** The server's own backup folder (before updates, safety copies before a restore). */
   internalDir: string;
+  /** The code that locks the backups, in the protected folder of the secrets (29/12/2026). */
+  keyFile: string;
   /** Tests only: a folder that plays the USB key. */
   usbTestDir?: string;
 }
@@ -93,6 +95,7 @@ function backupConfig(env: NodeJS.ProcessEnv, testMode: boolean): BackupConfig |
     dbName: "alyassir",
     dbOwner: s.dbUser,
     internalDir: join(dataDir, "backups"),
+    keyFile: join(dirname(secretsFile), "backup-key.json"),
     usbTestDir: testMode ? env.ALYASSIR_TEST_USB_DIR : undefined,
   };
 }

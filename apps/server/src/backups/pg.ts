@@ -115,8 +115,40 @@ export async function loadDump(cfg: BackupConfig, file: string): Promise<void> {
   await runTool(cfg, "pg_restore", ["-d", cfg.dbName, "--exit-on-error", file], 1_800_000);
 }
 
+/** Removes a database (the weekly test restore only: see `testRestore`). */
+export async function dropDatabase(cfg: BackupConfig): Promise<void> {
+  await withSuper(cfg, (c) => c.query(`DROP DATABASE IF EXISTS ${ident(cfg.dbName)} WITH (FORCE)`));
+}
+
 /** Replaces the database by the content of a dump, then brings it to this program's version (migrations). */
 export async function restoreDatabase(cfg: BackupConfig, file: string): Promise<void> {
   await loadDump(cfg, file);
   await migrate(cfg.ownerUrl);
+}
+
+/**
+ * Really restores a dump into another database, looks at it, and removes it. The agency's database is
+ * never touched.
+ */
+export async function testRestore(cfg: BackupConfig, file: string): Promise<void> {
+  const dbName = `${cfg.dbName}_rtest`;
+  const url = new URL(cfg.ownerUrl);
+  url.pathname = `/${dbName}`;
+  const test: BackupConfig = { ...cfg, dbName, ownerUrl: url.toString() };
+  try {
+    await restoreDatabase(test, file);
+    const c = new Client({ connectionString: test.ownerUrl });
+    c.on("error", () => undefined);
+    await c.connect();
+    try {
+      const res = await c.query<{ managers: number; events: number }>(
+        "SELECT (SELECT count(*)::int FROM users WHERE role = 'manager') AS managers, (SELECT count(*)::int FROM audit_log) AS events",
+      );
+      if (!res.rows[0]?.managers || !res.rows[0].events) throw new Error("the restored data is empty");
+    } finally {
+      await c.end().catch(() => undefined);
+    }
+  } finally {
+    await dropDatabase(test);
+  }
 }

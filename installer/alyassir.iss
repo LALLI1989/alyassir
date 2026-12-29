@@ -54,13 +54,19 @@ ar.ModeUser=حاسوب مستخدم (يتصل بالخادم فقط)
 ar.ModeRestore=استعادة كخادم: خادم جديد من نسخة احتياطية (بعد تعطل الخادم القديم)
 ar.RestoreTitle=ملف النسخة الاحتياطية
 ar.RestoreDesc=النسخة التي تعود منها بيانات الوكالة
-ar.RestoreSub=اختر ملف النسخة (.dump) من Google Drive أو من مفتاح USB. يدخل المدير بعد ذلك بكلمة مروره القديمة. أبقِ الخادم القديم مطفأً.
+ar.RestoreSub=اختر ملف النسخة (ينتهي اسمه بـ .enc أو .dump) من Google Drive أو من مفتاح USB. يدخل المدير بعد ذلك بكلمة مروره القديمة. أبقِ الخادم القديم مطفأً.
 ar.RestoreFile=ملف النسخة:
 ar.ErrRestoreFile=اختر ملف نسخة موجودًا.
+ar.CodeTitle=رقم قفل النسخ الاحتياطية
+ar.CodeDesc=هذه النسخة مقفلة
+ar.CodeSub=اكتب الرقم المطبوع في الورقة التي يحتفظ بها المدير: 30 رقمًا في 6 مجموعات. الشرطات والمسافات غير ضرورية.
+ar.CodeLabel=الرقم:
+ar.ErrCode=هذا ليس رقم الورقة: فيه خطأ في الكتابة أو ينقصه رقم. راجع المجموعات الست واحدة واحدة.
 ar.Restoring=جارٍ إعداد الخادم واستعادة بيانات الوكالة من النسخة… قد يستغرق ذلك بضع دقائق.
 ar.RestoreDoneTitle=تمت استعادة الخادم
 ar.RestoreDoneNote=على كل حاسوب مستخدم: افتح «الاتصال بالخادم» واكتب العنوان الجديد وقارن البصمة الجديدة.
 ar.Err_E_RESTORE_FILE=ملف النسخة غير موجود.
+ar.Err_E_RESTORE_CODE=الرقم لا يفتح هذه النسخة. استعمل الورقة المطبوعة من برنامج هذه الوكالة، واترك اسم الملف كما هو (ينتهي بـ .enc).
 ar.Err_E_RESTORE_CORRUPT=ملف النسخة تالف أو غير كامل. اختر نسخة أخرى.
 ar.Err_E_RESTORE_NEWER=هذه النسخة من إصدار أحدث من البرنامج. ثبّت الإصدار الأحدث ثم أعد المحاولة.
 ar.Err_E_RESTORE=تعذّرت استعادة البيانات من النسخة.
@@ -131,13 +137,19 @@ fr.ModeUser=Poste utilisateur (se connecte uniquement au serveur)
 fr.ModeRestore=Restaurer comme serveur : nouveau serveur à partir d'une sauvegarde (après une panne de l'ancien)
 fr.RestoreTitle=Fichier de sauvegarde
 fr.RestoreDesc=La sauvegarde d'où reviennent les données de l'agence
-fr.RestoreSub=Choisissez le fichier (.dump) dans Google Drive ou sur la clé USB. Le gérant se connecte ensuite avec son ancien mot de passe. Laissez l'ancien serveur éteint.
+fr.RestoreSub=Choisissez le fichier (son nom finit par .enc ou .dump) dans Google Drive ou sur la clé USB. Le gérant se connecte ensuite avec son ancien mot de passe. Laissez l'ancien serveur éteint.
 fr.RestoreFile=Fichier de sauvegarde :
 fr.ErrRestoreFile=Choisissez un fichier de sauvegarde existant.
+fr.CodeTitle=Code des sauvegardes
+fr.CodeDesc=Cette sauvegarde est verrouillée
+fr.CodeSub=Saisissez le code imprimé sur la feuille gardée par le gérant : 30 chiffres en 6 groupes. Les tirets et les espaces ne sont pas nécessaires.
+fr.CodeLabel=Code :
+fr.ErrCode=Ce n'est pas le code de la feuille : il y a une faute de frappe ou il manque un chiffre. Vérifiez les six groupes un par un.
 fr.Restoring=Configuration du serveur et restauration des données de l'agence… Cela peut prendre quelques minutes.
 fr.RestoreDoneTitle=Serveur restauré
 fr.RestoreDoneNote=Sur chaque poste utilisateur : ouvrez « Connexion au serveur », saisissez la nouvelle adresse et comparez la nouvelle empreinte.
 fr.Err_E_RESTORE_FILE=Le fichier de sauvegarde est introuvable.
+fr.Err_E_RESTORE_CODE=Ce code n'ouvre pas cette sauvegarde. Utilisez la feuille imprimée par le programme de cette agence et gardez le nom du fichier (il finit par .enc).
 fr.Err_E_RESTORE_CORRUPT=Le fichier de sauvegarde est abîmé ou incomplet. Choisissez-en un autre.
 fr.Err_E_RESTORE_NEWER=Cette sauvegarde vient d'une version plus récente. Installez cette version puis réessayez.
 fr.Err_E_RESTORE=La restauration des données a échoué.
@@ -239,6 +251,7 @@ var
   AgencyPage: TInputQueryWizardPage;
   BackupPage: TInputDirWizardPage;
   RestorePage: TInputFileWizardPage;
+  RestoreCodePage: TInputQueryWizardPage;
   ResultPage: TOutputMsgMemoWizardPage;
   ProvisionRan: Boolean;
   ProvisionFailed: Boolean;
@@ -283,6 +296,37 @@ end;
 function IsRestoreMode: Boolean;
 begin
   Result := (not IsUpgrade) and ModePage.Values[2];
+end;
+
+{ The chosen backup is locked with the 30-digit code (owner decision 29/12/2026). }
+function RestoreIsLocked: Boolean;
+begin
+  Result := IsRestoreMode and (Lowercase(ExtractFileExt(RestorePage.Values[0])) = '.enc');
+end;
+
+{ The 30 digits of the paper from what was typed (Arabic digits too), or '' when it cannot be the code:
+  the same check as the server (packages/domain/src/backup-code.ts). }
+function CleanBackupCode(S: String): String;
+var
+  I, C, R: Integer;
+begin
+  Result := '';
+  R := 0;
+  for I := 1 to Length(S) do
+  begin
+    C := Ord(S[I]);
+    if (C >= $0660) and (C <= $0669) then
+      C := C - $0660 + 48;
+    if (C >= $06F0) and (C <= $06F9) then
+      C := C - $06F0 + 48;
+    if (C >= 48) and (C <= 57) then
+    begin
+      Result := Result + Chr(C);
+      R := (R * 10 + C - 48) mod 97;
+    end;
+  end;
+  if (Length(Result) <> 30) or (R <> 1) then
+    Result := '';
 end;
 
 function NeedsBootstrap: Boolean;
@@ -414,8 +458,13 @@ begin
 
   RestorePage := CreateInputFilePage(DataPage.ID, CustomMessage('RestoreTitle'), CustomMessage('RestoreDesc'),
     CustomMessage('RestoreSub'));
-  RestorePage.Add(CustomMessage('RestoreFile'), CustomMessage('AppTitle') + ' (*.dump)|*.dump', '.dump');
+  RestorePage.Add(CustomMessage('RestoreFile'), CustomMessage('AppTitle') + ' (*.enc;*.dump)|*.enc;*.dump', '');
   RestorePage.Values[0] := ExpandConstant('{param:BACKUPFILE|}');
+
+  RestoreCodePage := CreateInputQueryPage(RestorePage.ID, CustomMessage('CodeTitle'), CustomMessage('CodeDesc'),
+    CustomMessage('CodeSub'));
+  RestoreCodePage.Add(CustomMessage('CodeLabel'), False);
+  RestoreCodePage.Values[0] := ExpandConstant('{param:BACKUPCODE|}');
 
   ResultPage := CreateOutputMsgMemoPage(wpInstalling, CustomMessage('DoneTitle'), CustomMessage('DoneDesc'),
     CustomMessage('DoneSub'), '');
@@ -434,6 +483,8 @@ begin
     Result := not NeedsBootstrap;
   if PageID = RestorePage.ID then
     Result := not IsRestoreMode;
+  if PageID = RestoreCodePage.ID then
+    Result := not RestoreIsLocked;
   if PageID = ResultPage.ID then
     Result := not ProvisionRan;
 end;
@@ -495,6 +546,14 @@ begin
     if not FileExists(RestorePage.Values[0]) then
     begin
       SuppressibleMsgBox(CustomMessage('ErrRestoreFile'), mbError, MB_OK, IDOK);
+      Result := False;
+    end;
+  end;
+  if CurPageID = RestoreCodePage.ID then
+  begin
+    if CleanBackupCode(RestoreCodePage.Values[0]) = '' then
+    begin
+      SuppressibleMsgBox(CustomMessage('ErrCode'), mbError, MB_OK, IDOK);
       Result := False;
     end;
   end;
@@ -795,14 +854,14 @@ begin
      (Code = 'E_PG_PORT_IN_USE') or (Code = 'E_HEALTH') or (Code = 'E_BOOTSTRAP_USERNAME') or
      (Code = 'E_BOOTSTRAP_PASSWORD') or (Code = 'E_BOOTSTRAP_BACKUP_DIR') or (Code = 'E_BACKUP') or
      (Code = 'E_MIGRATION') or (Code = 'E_RESTORE_FILE') or (Code = 'E_RESTORE_CORRUPT') or
-     (Code = 'E_RESTORE_NEWER') or (Code = 'E_RESTORE') then
+     (Code = 'E_RESTORE_CODE') or (Code = 'E_RESTORE_NEWER') or (Code = 'E_RESTORE') then
     Result := CustomMessage('Err_' + Code)
   else
     Result := CustomMessage('Err_Generic');
 end;
 
 { Agency and manager for the setup helper. UTF-8 file in setup's private temporary folder;
-  the helper deletes it as soon as it has read it (it holds the manager's password). }
+  the helper deletes it as soon as it has read it (it holds the manager's password, or the code of the backups). }
 function WriteBootstrap: String;
 var
   Lines: TArrayOfString;
@@ -826,12 +885,15 @@ begin
     ManagerName := '';
     ManagerPassword := '';
   end;
-  SetArrayLength(Lines, 5);
+  SetArrayLength(Lines, 6);
   Lines[0] := 'agencyName=' + AgencyName;
   Lines[1] := 'managerUsername=' + ManagerName;
   Lines[2] := 'managerPassword=' + ManagerPassword;
   Lines[3] := 'language=' + ActiveLanguage;
   Lines[4] := 'backupDir=' + BackupFolder;
+  Lines[5] := 'backupCode=';
+  if RestoreIsLocked then
+    Lines[5] := Lines[5] + CleanBackupCode(RestoreCodePage.Values[0]);
   SaveStringsToUTF8File(Result, Lines, False);
 end;
 
@@ -875,6 +937,8 @@ begin
     ewWaitUntilTerminated, Code) then
     Code := -1;
   DeleteFile(ExpandConstant('{tmp}\bootstrap.txt'));
+  { The helper removes the backup it opened; this is for a helper that was stopped. }
+  DelTree(AddBackslash(DataDir) + 'restore-work', True, True, True);
   Log('Setup helper exit code: ' + IntToStr(Code));
 
   { An update is finished when the helper has removed its marker: from then on never go back. }

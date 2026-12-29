@@ -314,12 +314,20 @@ try {
     $token = Check-NewVersion "cut in the middle of the database, then again"
 
     Write-Host "`n=== 14. A wrong clock on the server computer ==="
-    Stop-Service w32time -Force -ErrorAction SilentlyContinue
+    # Windows and the virtual machine must not put the clock right by themselves in the middle of the test
+    # (seen on 29/12/2026: "yesterday" lasted less than 2 seconds).
+    foreach ($s in @("vmictimesync", "w32time")) {
+      Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
+      Stop-Service $s -Force -ErrorAction SilentlyContinue
+    }
+    # The real time, whatever the clock shows.
+    $realStart = Get-Date; $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $setClock = { param($minutes) Set-Date ($realStart + $watch.Elapsed).AddMinutes($minutes) | Out-Null }
+    $clockIs = { param($minutes) [math]::Abs(((Get-Date) - ($realStart + $watch.Elapsed)).TotalMinutes - $minutes) -lt 2 }
     $client = { param($n, $t) Api "POST" "/api/clients" @{ kind = "individual"; fullName = "Client HORLOGE"; idType = "cin"; idNumber = "HO10000$n"; phone = "0661234567" } $t }
     Check ((Api "GET" "/api/system/clock" $null $token).body.doubtful -eq $false) "the clock is trusted after the update"
-    $moved = 0
     try {
-      Set-Date (Get-Date).AddMinutes(20) | Out-Null; $moved = 20
+      & $setClock 20
       # Node.js itself goes on with the right time for up to a minute (see clock.service.ts); then signed out, like everybody.
       $noticed = Wait-Until { (Api "GET" "/api/system/clock" $null (Login "gerant" $ManagerPass).body.accessToken).body.doubtful -eq $true } 90
       Check $noticed "the clock jumps 20 minutes ahead - noticed within a minute"
@@ -328,22 +336,24 @@ try {
       Check ($refused.status -eq 423 -and $refused.body.code -eq "CLOCK_DOUBTFUL") "a new client is refused (answer $($refused.status) $($refused.body.code))"
       Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "jump") "the screens say why"
       Check ((Api "GET" "/api/clients" $null $token).status -eq 200) "reading still works"
-      Set-Date (Get-Date).AddMinutes(-20) | Out-Null; $moved = 0
+      & $setClock 0
       $token = (Login "gerant" $ManagerPass).body.accessToken
       Check ((& $client 1 $token).status -eq 201) "the clock is right again - work goes on by itself"
 
       Stop-Service AlyassirServer
-      Set-Date (Get-Date).AddDays(-1) | Out-Null; $moved = -1440
+      & $setClock (-1440)
       Start-Service AlyassirServer
       Check (Wait-Until { $x = Health; $x -and $x.status -eq "ok" } 120) "the server starts with yesterday's date"
       $token = (Login "gerant" $ManagerPass).body.accessToken
-      Check ((Api "GET" "/api/system/clock" $null $token).body.reason -eq "back") "it notices that the date went back while it was off (yesterday)"
+      $seen = (Api "GET" "/api/system/clock" $null $token).body
+      Check (& $clockIs (-1440)) "the test computer itself still shows yesterday ($(Get-Date -Format s))"
+      Check ($seen.reason -eq "back") "it notices that the date went back while it was off (yesterday; reason $($seen.reason), server $($seen.serverTime))"
       Check ((& $client 2 $token).body.code -eq "CLOCK_DOUBTFUL") "a new client is refused"
       $ok = Api "POST" "/api/system/clock/confirm" @{ password = $ManagerPass } $token
       Check ($ok.status -eq 200 -and $ok.body.doubtful -eq $false) "the manager confirms the clock with his password"
       Check ((& $client 2 $token).status -eq 201) "work goes on"
     } finally {
-      if ($moved -ne 0) { Set-Date (Get-Date).AddMinutes(-$moved) | Out-Null }
+      & $setClock 0
     }
     Wipe-Everything
   }
@@ -489,6 +499,42 @@ try {
   $names = @((Api "GET" "/api/clients?pageSize=100" $null $token).body.items | ForEach-Object { $_.fullName })
   Check (($names -contains "Karim AVANT") -and -not ($names -contains "Samir APRES")) "the data is back as it was at the backup (Karim yes, Samir no)"
 
+  Write-Host "`n=== 6c. One code locks every backup, and the server checks its own work (owner decision 29/12/2026) ==="
+  $code = (Api "POST" "/api/backups/code" @{ password = $ManagerPass } $token).body.code
+  Check ($code -match "^\d{5}(-\d{5}){5}$") "the manager gets a code of 30 digits"
+  Assert-Private "$Data\secrets"
+  Check (Test-Path "$Data\secrets\backup-key.json") "the server keeps it in its protected folder"
+  $on = Api "POST" "/api/backups/code/confirm" @{ last = $code.Substring($code.Length - 5) } $token
+  Check ($on.status -eq 200 -and $on.body.code.state -eq "active") "the backups are locked once the last 5 digits are typed"
+  $taken = Api "POST" "/api/backups" @{} $token 120
+  $locked = @($taken.body.files | Where-Object { $_.kind -eq "manual" -and $_.locked })[0]
+  Check ($taken.status -eq 200 -and $locked -and $locked.name -like "*.dump.enc") "a new backup is locked ($($locked.name))"
+  # The schedule runs every minute: the backups taken before the code are locked too, and none stays readable.
+  Check (Wait-Until { -not (Get-ChildItem $BackupDir -Recurse -Filter *.dump) } 240) "no readable backup stays in the Google Drive folder"
+  Check (Wait-Until { -not (Get-ChildItem $BackupDir -Recurse -Filter *.part) -and -not (Get-ChildItem "$Data\backups\work" -ErrorAction SilentlyContinue) } 120) "nothing half-done or readable is left behind"
+  $list = (Api "GET" "/api/backups" $null $token).body
+  $old = @($list.files | Where-Object { $_.kind -eq "manual" -and $_.name -like "$($manual.name)*" })[0]
+  $restore = Api "POST" "/api/backups/$($old.id)/restore" @{ password = $ManagerPass } $token 300
+  Check ($old.locked -and $restore.status -eq 200) "the old backup, now locked, is restored inside the application without typing anything"
+  $token = (Login "gerant" $ManagerPass).body.accessToken
+  Check ((Api "GET" "/api/backups" $null $token).body.code.state -eq "active") "the code still locks the backups after a restore of older data"
+  Copy-Item "$BackupDir\manual\$($locked.name)" $keep   # alone, like a file downloaded from Google Drive
+  # The weekly test restore starts by itself outside the working days: today becomes a day off.
+  $iso = [int](Get-Date).DayOfWeek; if ($iso -eq 0) { $iso = 7 }
+  $set = $list.settings
+  $dayOff = Api "PUT" "/api/backups/settings" @{ workDays = @((($iso + 2) % 7) + 1); workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = 15 } $token
+  Check ($dayOff.status -eq 200) "the working days are changed"
+  Check (Wait-Until { (Api "GET" "/api/backups" $null $token).body.restoreTest } 240) "the server tests a restore by itself"
+  $test = (Api "GET" "/api/backups" $null $token).body.restoreTest
+  Check ($test.ok -eq $true) "the test restore is good ($($test.file) $($test.error))"
+  Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM pg_database WHERE datname LIKE '%rtest%'").Trim() -eq "0") "the test database is removed"
+  Api "PUT" "/api/backups/settings" @{ workDays = $set.workDays; workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = 15 } $token | Out-Null
+  $allLogs = (Get-ChildItem "$Data\logs" -File | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+  $plainCode = $code -replace "-", ""
+  Check (-not $allLogs.Contains($plainCode) -and -not $allLogs.Contains($code)) "the code is in no log"
+  Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM audit_log WHERE coalesce(after::text, '') LIKE '%$plainCode%' OR coalesce(after::text, '') LIKE '%$code%'").Trim() -eq "0") "the code is not in the audit log"
+  Set-Content -Path (Join-Path $keep "code.txt") -Value $code
+
   Write-Host "`n=== 7. A failed update never loses data ==="
   $code = Install @("/SIMULATEFAIL=api-start")
   Check ($code -eq 10) "the update reports failure"
@@ -555,6 +601,41 @@ try {
   Check ($fp -match "^([0-9A-F]{2}:){31}[0-9A-F]{2}$") "a new fingerprint is shown for the other computers"
   $secretsNew = Get-Content "$Data\secrets\secrets.json" | ConvertFrom-Json
   Check ((Psql "alyassir" $secretsNew.dbPassword "SELECT count(*) FROM audit_log WHERE action = 'system.restore_as_server'").Trim() -eq "1") "the restore as server is written in the audit log"
+  Wipe-Everything
+
+  Write-Host "`n=== 13b. Restore as server from a locked backup, with the code of the paper (29/12/2026) ==="
+  $code = (Get-Content (Join-Path $env:RUNNER_TEMP "restore-as-server\code.txt")).Trim()
+  $file = (Get-ChildItem (Join-Path $env:RUNNER_TEMP "restore-as-server\*.dump.enc") | Select-Object -First 1).FullName
+  $before = (Get-FileHash $file).Hash
+  # A well-written code of another agency: 28 zeros and their two check digits.
+  $r = Install @("/MODE=restore", "/PORT=$Port", "/BACKUPFILE=$file", "/BACKUPCODE=$("0" * 28)98", "/BACKUPDIR=$BackupDir")
+  Check ($r -eq 10 -and (IniValue "code") -eq "E_RESTORE_CODE") "another code is refused, with its own message"
+  Wait-FilesRemoved
+  Assert-NothingLeft "wrong code"
+  Check (-not (Test-Path "$Data\restore-work") -and -not (Test-Path "$Data\secrets\backup-key.json")) "wrong code - no readable backup and no code are left"
+  $broken = Join-Path $env:RUNNER_TEMP "broken.dump.enc"
+  $bytes = [System.IO.File]::ReadAllBytes($file)
+  $bytes[[int]($bytes.Length / 2)] = $bytes[[int]($bytes.Length / 2)] -bxor 1
+  [System.IO.File]::WriteAllBytes($broken, $bytes)
+  $r = Install @("/MODE=restore", "/PORT=$Port", "/BACKUPFILE=$broken", "/BACKUPCODE=$code", "/BACKUPDIR=$BackupDir")
+  Check ($r -eq 10 -and (IniValue "code") -eq "E_RESTORE_CORRUPT") "a changed file is refused, with its own message"
+  Wait-FilesRemoved
+  Assert-NothingLeft "changed file"
+  Check (-not (Test-Path "$Data\restore-work")) "changed file - no readable backup is left"
+  $r = Install @("/MODE=restore", "/PORT=$Port", "/BACKUPFILE=$file", "/BACKUPCODE=$code", "/BACKUPDIR=$BackupDir")
+  Check ($r -eq 0) "the installer restores the server from the locked backup with the code"
+  Check ((Get-FileHash $file).Hash -eq $before) "the backup file is not changed"
+  $login = Login "gerant" $ManagerPass
+  Check ($login.status -eq 200) "the manager signs in with his old password"
+  $token = $login.body.accessToken
+  $names = @((Api "GET" "/api/clients?pageSize=100" $null $token).body.items | ForEach-Object { $_.fullName })
+  Check ($names -contains "Karim AVANT") "the agency's data is there (Karim AVANT)"
+  Check ((Api "POST" "/api/backups/code" @{ password = $ManagerPass } $token).body.code -eq $code) "the restored server keeps the same code"
+  $taken = Api "POST" "/api/backups" @{} $token 120
+  Check (@($taken.body.files | Where-Object { $_.kind -eq "manual" })[0].locked -eq $true) "its new backups are locked"
+  Check (-not (Test-Path "$Data\restore-work")) "no readable backup is left"
+  $setupLog = Get-Content "$Data\logs\setup.log" -Raw
+  Check (-not $setupLog.Contains($code) -and -not $setupLog.Contains(($code -replace "-", ""))) "the code is not in the setup log"
   Wipe-Everything
 
   }

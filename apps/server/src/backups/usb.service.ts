@@ -14,7 +14,7 @@ import { ClockService } from "../clock/clock.service";
 import { AccessService } from "../common/access.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
-import { DatabaseService } from "../database.service";
+import { DatabaseService, type Tx } from "../database.service";
 import { MessagesService } from "../messages/messages.service";
 import { messageManager } from "../money/payments.service";
 import { RealtimeService } from "../realtime/realtime.service";

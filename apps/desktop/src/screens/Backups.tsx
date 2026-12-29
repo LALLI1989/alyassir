@@ -350,7 +350,8 @@ export function Backups() {
                         <Td>
                           <div className="flex flex-wrap gap-1">
                             {f.checked ? <Badge variant="success">{t("backups.check.ok")}</Badge> : <Badge variant="outline">{t("backups.check.none")}</Badge>}
-                            {f.locked ? <Badge variant="success">{t("backups.locked")}</Badge> : f.place === "drive" && <Badge variant="outline">{t("backups.unlocked")}</Badge>}
+                            {f.locked && <Badge variant="success">{t("backups.locked")}</Badge>}
+                            {!f.locked && f.place === "drive" && <Badge variant="outline">{t("backups.unlocked")}</Badge>}
                           </div>
                         </Td>
                         <Td>

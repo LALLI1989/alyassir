@@ -143,6 +143,7 @@ jobs:
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screenshots
       - uses: actions/upload-artifact@v4
         if: failure()
+        continue-on-error: true
         with:
           name: playwright-report
           path: apps/desktop/test-results
@@ -240,12 +241,13 @@ jobs:
       - name: The database and the server start on a bare Windows
         shell: pwsh
         run: ./installer/tests/clean-windows.ps1 -Stage installer/stage
-      # Short: the private repository has 500 MB for these files. The owner's link is the release below.
-      - uses: actions/upload-artifact@v4
+      # Handed to the next jobs through the cache (10 GB free, removed by itself after 7 days), not as an
+      # artifact: the private repository has only 500 MB for those (29/12/2026). The owner's link is the release below.
+      - uses: actions/cache/save@v4
         with:
-          name: Alyassir-Setup
-          path: installer/output/*.exe
-          retention-days: 5
+          path: installer/output
+          key: installer-${{ github.run_id }}
+          enableCrossOsArchive: true
 
   windows-installer:
     name: Installer on clean Windows (${{ matrix.group }})
@@ -258,10 +260,12 @@ jobs:
         group: [install, failures, cut]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: Alyassir-Setup
           path: installer/output
+          key: installer-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - uses: actions/cache/restore@v4
         if: matrix.group == 'install'
         with:
@@ -287,12 +291,14 @@ jobs:
           $setup = (Get-ChildItem installer/output/*.exe | Select-Object -First 1).FullName
           $previous = (Get-ChildItem installer/previous/*.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
           ./installer/tests/e2e.ps1 -Setup $setup -PreviousSetup "$previous" -Group ${{ matrix.group }}
+      # Only to look for a mistake; a full artifact storage must not fail a test that passed.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
+        continue-on-error: true
         with:
           name: installer-test-logs-${{ matrix.group }}
           path: ${{ runner.temp }}/alyassir-logs
-          retention-days: 5
+          retention-days: 3
 
   # Phase 8A: a permanent download link for the owner (no sign-in, no expiry), after every
   # successful merge into main: https://github.com/<repo>/releases/latest/download/Alyassir-Setup.exe
@@ -305,15 +311,17 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: Alyassir-Setup
-          path: dist
+          path: installer/output
+          key: installer-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          exe=$(ls dist/*.exe | head -n 1)
+          exe=$(ls installer/output/*.exe | head -n 1)
           cp "$exe" Alyassir-Setup.exe
           tag="v0.1.0-${GITHUB_SHA::7}"
           gh release create "$tag" Alyassir-Setup.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \

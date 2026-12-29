@@ -519,9 +519,9 @@ try {
   Check ($test.ok -eq $true) "the test restore is good ($($test.file) $($test.error))"
   Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM pg_database WHERE datname LIKE '%rtest%'").Trim() -eq "0") "the test database is removed"
   Api "PUT" "/api/backups/settings" @{ workDays = $set.workDays; workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = 15 } $token | Out-Null
-  $logs = (Get-ChildItem "$Data\logs" -File | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+  $allLogs = (Get-ChildItem "$Data\logs" -File | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
   $plainCode = $code -replace "-", ""
-  Check (-not $logs.Contains($plainCode) -and -not $logs.Contains($code)) "the code is in no log"
+  Check (-not $allLogs.Contains($plainCode) -and -not $allLogs.Contains($code)) "the code is in no log"
   Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM audit_log WHERE coalesce(after::text, '') LIKE '%$plainCode%' OR coalesce(after::text, '') LIKE '%$code%'").Trim() -eq "0") "the code is not in the audit log"
   Set-Content -Path (Join-Path $keep "code.txt") -Value $code
 
@@ -624,8 +624,8 @@ try {
   $taken = Api "POST" "/api/backups" @{} $token 120
   Check (@($taken.body.files | Where-Object { $_.kind -eq "manual" })[0].locked -eq $true) "its new backups are locked"
   Check (-not (Test-Path "$Data\restore-work")) "no readable backup is left"
-  $log = Get-Content "$Data\logs\setup.log" -Raw
-  Check (-not $log.Contains($code) -and -not $log.Contains(($code -replace "-", ""))) "the code is not in the setup log"
+  $setupLog = Get-Content "$Data\logs\setup.log" -Raw
+  Check (-not $setupLog.Contains($code) -and -not $setupLog.Contains(($code -replace "-", ""))) "the code is not in the setup log"
   Wipe-Everything
 
   }

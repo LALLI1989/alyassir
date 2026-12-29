@@ -61,6 +61,7 @@ import { FirstStartQuestion, HistoricalBar, useHistorical, useOperationDay } fro
 import { Remittance } from "./Remittance";
 import { Reports } from "./Reports";
 import { UsbBanner, UsbBlockPage, useUsb } from "../components/backups";
+import { ClockBanner, useClock } from "../components/clock";
 import { Users } from "./Users";
 
 export type Page =
@@ -167,6 +168,7 @@ export function Shell() {
   const unread = useQuery({ queryKey: ["unread"], queryFn: () => api<{ count: number }>("GET", "/api/messages/unread-count") }).data?.count ?? 0;
   const reminders = useReminders().data?.total ?? 0;
   const usb = useUsb().data;
+  const clock = useClock().data;
   const historical = useHistorical().data;
   const [operationDay, setOperationDay] = useOperationDay(historical);
   const settings = useQuery({ queryKey: ["settings"], queryFn: () => api<AgencySettingsDto>("GET", "/api/settings/agency") }).data;
@@ -339,6 +341,7 @@ export function Shell() {
             </Button>
           </div>
         </header>
+        {clock?.doubtful && <ClockBanner state={clock} />}
         {historical && <HistoricalBar state={historical} day={operationDay} onDay={setOperationDay} onChecklist={() => setPage({ kind: "historical" })} />}
         {usb?.state === "remind" && <UsbBanner state={usb} />}
         <main className="flex-1 overflow-auto p-5">

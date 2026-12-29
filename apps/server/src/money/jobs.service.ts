@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplica
 import { and, asc, eq, inArray, isNull, lt, lte } from "drizzle-orm";
 import { schema } from "@alyassir/db";
 import { addDays, businessDay } from "@alyassir/domain";
+import { ClockService } from "../clock/clock.service";
 import { DatabaseService } from "../database.service";
 import { MessagesService } from "../messages/messages.service";
 import { RealtimeService } from "../realtime/realtime.service";
@@ -26,6 +27,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     @Inject(FinanceService) private readonly finance: FinanceService,
     @Inject(MessagesService) private readonly messages: MessagesService,
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
+    @Inject(ClockService) private readonly clock: ClockService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -47,7 +49,9 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   }
 
   /** Nothing becomes a debt by itself before going live (SPEC 22: the real state is typed in). */
-  private async liveTick(): Promise<number> {
+  async liveTick(): Promise<number> {
+    // A wrong clock would turn instalments into debts too early (28/12/2026).
+    if (await this.clock.doubtful()) return 0;
     const [info] = await this.database.db.select({ mode: schema.systemInfo.historicalMode }).from(schema.systemInfo);
     if (info?.mode !== "locked") return 0;
     return this.runDebtConversion(businessDay(new Date()));

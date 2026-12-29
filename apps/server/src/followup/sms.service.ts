@@ -5,6 +5,7 @@ import { schema, type Db } from "@alyassir/db";
 import { addDays, isoWeekday, localClock, normalizeGatewayUrl, toSmsNumber } from "@alyassir/domain";
 import { smsParts, type SmsDto, type SmsMode, type SmsSettingsDto, type SmsSettingsInput, type SmsState } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
+import { ClockService } from "../clock/clock.service";
 import type { AuthUser, RequestContext } from "../common/context";
 import { ApiException } from "../common/errors";
 import { DatabaseService, type DbOrTx } from "../database.service";
@@ -45,8 +46,8 @@ function smsQuery(db: Db) {
 type SmsRow = Awaited<ReturnType<typeof smsQuery>>[number];
 
 export interface AutoRun {
-  /** Why nothing (more) was sent: off, before going live, too early, not a working day, already done today, the phone does not answer. */
-  reason: "off" | "historical" | "early" | "not_working_day" | "done" | "unreachable" | null;
+  /** Why nothing (more) was sent: off, the server's clock is doubtful, before going live, too early, not a working day, already done today, the phone does not answer. */
+  reason: "off" | "clock" | "historical" | "early" | "not_working_day" | "done" | "unreachable" | null;
   sent: number;
   skipped: number;
   failed: number;
@@ -74,6 +75,7 @@ export class SmsService {
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(MessagesService) private readonly messages: MessagesService,
+    @Inject(ClockService) private readonly clock: ClockService,
   ) {}
 
   private async row(db: DbOrTx = this.database.db): Promise<SettingsRow> {
@@ -337,6 +339,7 @@ export class SmsService {
    * once a day. Returns whether a message went to the manager.
    */
   async checkCloudOffline(now = new Date()): Promise<boolean> {
+    if (await this.clock.doubtful()) return false;
     const m = schema.smsMessages;
     const [waiting] = await this.database.db
       .select({ n: sql<number>`count(*)::int` })
@@ -361,6 +364,7 @@ export class SmsService {
     const s = await this.row();
     const cfg = this.config(s);
     if (!s.autoEnabled || !cfg) return { ...result, reason: "off" };
+    if (await this.clock.doubtful()) return { ...result, reason: "clock" };
     const [info] = await db.select({ mode: schema.systemInfo.historicalMode }).from(schema.systemInfo);
     if (info?.mode !== "locked") return { ...result, reason: "historical" };
     const clock = localClock(now);

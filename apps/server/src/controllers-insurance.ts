@@ -31,6 +31,7 @@ import {
   vehicleChangeSchema,
   vehicleSchema,
 } from "@alyassir/shared";
+import { AllowedWhenClockDoubtful } from "./clock/clock.guard";
 import { ClientsService } from "./clients/clients.service";
 import { Authenticated, ManagerOnly, PermissionOrGrant, RequirePermission } from "./common/access";
 import { Ctx, CurrentUser, type AuthUser, type RequestContext } from "./common/context";
@@ -227,6 +228,7 @@ export class PoliciesController {
   /** The end date the server will use, shown before saving (the screen does not compute dates). */
   @RequirePermission("policies.view")
   @LateEntryAllowed()
+  @AllowedWhenClockDoubtful()
   @Post("dates-preview")
   @HttpCode(200)
   datesPreview(@Body() body: unknown) {
@@ -236,6 +238,7 @@ export class PoliciesController {
 
   /** Difference, fee and net shown in the confirmation window (SPEC 15). */
   @RequirePermission("policies.view")
+  @AllowedWhenClockDoubtful()
   @Post("vehicle-change-preview")
   @HttpCode(200)
   vehicleChangePreview(@Body() body: unknown) {

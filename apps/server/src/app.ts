@@ -36,6 +36,8 @@ import { BACKUP_CONFIG, BackupsService } from "./backups/backups.service";
 import { BackupJobs } from "./backups/backup-jobs";
 import { MaintenanceGuard } from "./backups/maintenance.guard";
 import { UsbService } from "./backups/usb.service";
+import { ClockGuard } from "./clock/clock.guard";
+import { ClockService } from "./clock/clock.service";
 import { HistoricalGuard } from "./historical/historical.guard";
 import { HistoricalService } from "./historical/historical.service";
 import { runInRequest } from "./common/clock";
@@ -65,10 +67,13 @@ export class AppModule {
         // The maintenance guard (restore, overdue USB copy) runs before the access guard.
         { provide: APP_GUARD, useClass: MaintenanceGuard },
         { provide: APP_GUARD, useClass: AccessGuard },
+        // Nothing new is recorded while the server's clock is doubtful (28/12/2026).
+        { provide: APP_GUARD, useClass: ClockGuard },
         // After the access guard (the user is known): the operation date of the request (SPEC 22).
         { provide: APP_GUARD, useClass: HistoricalGuard },
         { provide: APP_FILTER, useClass: ErrorFilter },
         AuditService,
+        ClockService,
         AuthService,
         RecoveryService,
         LoginThrottle,

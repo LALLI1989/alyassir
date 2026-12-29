@@ -53,6 +53,22 @@ foreach ($extra in @("pgAdmin 4", "StackBuilder", "doc", "include", "symbols")) 
 }
 & (Join-Path $vendor "pgsql\bin\postgres.exe") --version
 
+# Microsoft's Visual C++ library, which PostgreSQL needs and its zip does not contain. Copied next to
+# the PostgreSQL programs (Microsoft allows this "local deployment" from the Visual Studio redist
+# folder), so a new computer needs nothing else (28/12/2026).
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -latest -products * -property installationPath
+$crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory |
+  Where-Object { $_.Parent.Parent.Name -match "^\d+(\.\d+)+$" } | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+if (-not $crt) { throw "Visual C++ redist folder not found in $vs" }
+foreach ($lib in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+  $file = Join-Path $crt.FullName $lib
+  $signature = Get-AuthenticodeSignature $file
+  if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "Microsoft") { throw "$lib is not signed by Microsoft" }
+  Copy-Item $file (Join-Path $vendor "pgsql\bin\$lib") -Force
+}
+Write-Host "::notice title=Visual C++ library::$($crt.Parent.Parent.Name)"
+
 # WinSW: runs the Node server as a Windows service.
 Get-File "https://github.com/winsw/winsw/releases/download/v$WinSWVersion/WinSW-x64.exe" (Join-Path $vendor "WinSW-x64.exe") | Out-Null
 

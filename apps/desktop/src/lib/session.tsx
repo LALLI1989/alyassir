@@ -33,6 +33,7 @@ const TOPIC_KEYS: Record<ChangeTopic, string[]> = {
   claims: ["claims", "reminders"],
   contacts: ["contacts", "reminders"],
   backups: ["backups", "usb", "dashboard"],
+  clock: ["clock", "usb", "backups"],
 };
 
 export function api<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {

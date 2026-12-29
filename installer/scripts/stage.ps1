@@ -30,6 +30,10 @@ if ($LASTEXITCODE -ne 0) { throw "Setup helper does not start from the stage fol
 # PostgreSQL and WinSW
 Copy-Item -Recurse "$vendor\pgsql" "$stage\pgsql"
 Copy-Item "$vendor\WinSW-x64.exe" "$stage\service\WinSW-x64.exe"
+# Nothing may be missing on a computer that has only Windows.
+$deps = & node (Join-Path $PSScriptRoot "check-native-deps.mjs") $stage 2>&1
+$deps | Write-Host
+if ($LASTEXITCODE -ne 0) { throw "Missing libraries: $(($deps | Select-Object -First 20) -join ' | ')" }
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1

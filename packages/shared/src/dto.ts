@@ -141,9 +141,20 @@ export interface EditRequestDto {
 }
 
 /** Realtime "something changed" signal; the client refetches (SPEC 3.2). */
-export type ChangeTopic = "users" | "me" | "settings" | "messages" | "edit_requests" | "audit" | "insurance" | "clients" | "vehicles" | "policies" | "payments" | "drawer" | "expenses" | "accounts" | "claims" | "contacts" | "backups";
+export type ChangeTopic = "users" | "me" | "settings" | "messages" | "edit_requests" | "audit" | "insurance" | "clients" | "vehicles" | "policies" | "payments" | "drawer" | "expenses" | "accounts" | "claims" | "contacts" | "backups" | "clock";
 export interface ChangeSignal {
   topic: ChangeTopic;
+}
+
+/** The clock of the server computer (owner decision 28/12/2026). */
+export interface ClockDto {
+  /** True: everyone can read, nothing new is recorded. */
+  doubtful: boolean;
+  /** Moved back, jumped ahead while running, or the server was off for more than 7 days. */
+  reason: "back" | "jump" | "off" | null;
+  /** What the server's clock shows now. */
+  serverTime: string;
+  since: string | null;
 }
 
 export interface SystemInfoDto {

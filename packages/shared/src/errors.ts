@@ -140,6 +140,8 @@ export const ERROR_CODES = [
   "SMS_PHONE_UNREACHABLE",
   "SMS_PHONE_REFUSED",
   "SMS_CLOUD_UNREACHABLE",
+  // 28/12/2026: the clock of the server computer cannot be trusted.
+  "CLOCK_DOUBTFUL",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

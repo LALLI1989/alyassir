@@ -1,13 +1,15 @@
 /**
- * Update of an installed server (SPEC 6.3). The installer has already stopped both services
- * and replaced the program files. Order: start database -> full backup -> migrations ->
- * service settings -> start -> health check. If migrations or the start fail, the database is
- * restored from the backup taken a minute earlier: the agency's data is never lost.
+ * Update of an installed server (SPEC 6.3). The installer has already stopped both services, put the
+ * old program aside ("*.prev") and copied the new one. Order: start database -> full backup ->
+ * migrations -> service settings -> start -> health check. If a step fails, the database is restored
+ * from the backup taken a minute earlier, and the installer puts the old program back and starts it
+ * (28/12/2026): the agency's data is never lost and the agency goes on working.
  */
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrate } from "@alyassir/db";
+import { loadDump, sha256File, writeFingerprint } from "../backups/pg";
+import type { BackupConfig } from "../config";
 import { SERVER_VERSION } from "../version";
 import {
   API_SERVICE,
@@ -43,6 +45,7 @@ import {
 } from "./common";
 import { SetupLog } from "./log";
 import { SetupError, runSteps, type Step } from "./steps";
+import { clearMarker, readMarker, startedPath, writeMarker, type UpdateMarker } from "./update-marker";
 import { restrictAcl, run, serviceStatus, startService, stopService, waitFor } from "./windows";
 
 export interface UpgradeOptions {
@@ -53,19 +56,130 @@ export interface UpgradeOptions {
   simulateFailureAt?: string;
 }
 
-function sha256File(file: string): string {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
-}
-
 function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "").replace("T", "-");
 }
 
+/** The installed server: its state file and its folders. */
+function installed(appDir: string): { state: ProvisionState; p: ReturnType<typeof paths> } {
+  const file = stateFilePath(appDir);
+  if (!existsSync(file)) throw new SetupError("E_NOT_INSTALLED", "No server installation found");
+  const state = JSON.parse(readFileSync(file, "utf8")) as ProvisionState;
+  return { state, p: paths(appDir, state.dataDir) };
+}
+
+async function ensurePostgres(log: SetupLog, p: ReturnType<typeof paths>): Promise<void> {
+  if (serviceStatus(log, PG_SERVICE) !== "Running") startService(log, PG_SERVICE, "E_PG_START");
+  if (!(await waitFor(() => pgReady(log, p.pgBin), 90_000))) {
+    logPostgresDiagnostics(log, p.pgBin, p.pgData);
+    throw new SetupError("E_PG_START", "PostgreSQL did not become ready");
+  }
+}
+
+/** The database as the backup tools see it. */
+function databaseTools(p: ReturnType<typeof paths>, secrets: Secrets): BackupConfig {
+  return {
+    pgBin: p.pgBin,
+    superUrl: dbUrl(secrets.pgSuperuser, secrets.pgSuperPassword, "postgres"),
+    ownerUrl: dbUrl(secrets.dbUser, secrets.dbPassword),
+    dbName: DB_NAME,
+    dbOwner: secrets.dbUser,
+    internalDir: p.backupDir,
+  };
+}
+
+/**
+ * Did somebody work on this database after the backup of a cut update? Then that update was in fact
+ * finished, and the backup must never replace the live data.
+ */
+export async function usedSince(ownerUrl: string, backupAt: string | undefined): Promise<boolean> {
+  if (!backupAt) return true;
+  try {
+    return await withClient(ownerUrl, async (c) => {
+      const res = await c.query("SELECT 1 FROM audit_log WHERE at > $1 AND user_id IS NOT NULL AND action <> 'system.install' LIMIT 1", [backupAt]);
+      return (res.rowCount ?? 0) > 0;
+    });
+  } catch (error) {
+    // No database, or no audit table in it: a restore was cut in the middle, nothing to protect.
+    const code = (error as { code?: string }).code;
+    if (code === "3D000" || code === "42P01") return false;
+    throw error;
+  }
+}
+
+/**
+ * Puts the database and the service file back as they were before the update, if they were touched.
+ * `sameRun`: the update that made the backup is still running (nobody could work since).
+ * Returns false when the database was kept because somebody worked on it since.
+ */
+export async function undoChanges(log: SetupLog, appDir: string, p: { winswXml: string }, cfg: BackupConfig, sameRun = false): Promise<boolean> {
+  const marker = readMarker(appDir);
+  if (!marker) return true;
+  let left: UpdateMarker = marker;
+  if (left.db === "changing") {
+    if (!left.backup || !existsSync(left.backup)) throw new SetupError("E_RESTORE", "The backup taken before the update is missing");
+    if (!sameRun && (await usedSince(cfg.ownerUrl, left.backupAt))) {
+      log.info("The database was used after the backup of the update: it is kept as it is");
+      return false;
+    }
+    log.info(`Restoring the database from ${left.backup}`);
+    try {
+      await loadDump(cfg, left.backup);
+    } catch (error) {
+      throw new SetupError("E_RESTORE", error instanceof Error ? error.message : String(error));
+    }
+    log.info("Database restored as it was before the update");
+    left = { ...left, db: undefined };
+    writeMarker(appDir, left);
+  }
+  if (left.service === "changing") {
+    if (existsSync(`${p.winswXml}.previous`)) writeFileSync(p.winswXml, readFileSync(`${p.winswXml}.previous`));
+    writeMarker(appDir, { ...left, service: undefined });
+  }
+  // The new program did not make it, even if it started for a moment.
+  rmSync(startedPath(appDir), { force: true });
+  return true;
+}
+
+/**
+ * For the installer, after a failed or cancelled update and before the old program files come back:
+ * the database and the service file as they were. Does nothing when `upgrade` already did it.
+ */
+export async function rollbackUpdate(appDir: string): Promise<void> {
+  const { p } = installed(appDir);
+  const log = new SetupLog(join(p.logDir, "setup.log"));
+  if (!readMarker(appDir)) return;
+  const secrets = readSecrets(p.secretsFile);
+  for (const s of Object.values(secrets)) if (typeof s === "string" && s.length >= 16) log.addSecret(s);
+  log.info("Going back to the program and the data before the update");
+  try {
+    stopService(log, API_SERVICE);
+    await ensurePostgres(log, p);
+    if (!(await undoChanges(log, appDir, p, databaseTools(p, secrets)))) throw new SetupError("E_RESTORE", "The database was used since: only the new program can open it");
+  } catch (error) {
+    log.info(`Going back FAILED: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  }
+}
+
+/** For the installer, once the old program files are back: starts the server and waits until it answers. */
+export async function startPrevious(appDir: string): Promise<void> {
+  const { state, p } = installed(appDir);
+  const log = new SetupLog(join(p.logDir, "setup.log"));
+  try {
+    await ensurePostgres(log, p);
+    if (serviceStatus(log, API_SERVICE) !== "Running") startService(log, API_SERVICE, "E_SERVICE_START");
+    await waitHealthy(log, state.port, certFingerprint(p.cerPath));
+    log.info("The program from before the update works again");
+  } catch (error) {
+    logServiceTail(log, p.logDir);
+    log.info(`Starting the previous program FAILED: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  }
+}
+
 export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
-  const stateFile = stateFilePath(o.appDir);
-  if (!existsSync(stateFile)) throw new SetupError("E_NOT_INSTALLED", "No server installation found");
-  const state = JSON.parse(readFileSync(stateFile, "utf8")) as ProvisionState;
-  const p = paths(o.appDir, state.dataDir);
+  const { state, p } = installed(o.appDir);
   mkdirSync(p.logDir, { recursive: true });
   const log = new SetupLog(join(p.logDir, "setup.log"));
   log.info(`Upgrade start: to version ${SERVER_VERSION} (installed: ${state.version ?? "0.0.1"})`);
@@ -86,24 +200,14 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
   const superUrl = dbUrl(secrets.pgSuperuser, secrets.pgSuperPassword, "postgres");
   const ownerUrl = dbUrl(secrets.dbUser, secrets.dbPassword);
   let bootstrap: Bootstrap | null = null;
-  let backupFile = "";
   let fingerprint = "";
+  const cfg = databaseTools(p, secrets);
+  // What the marker knows: from a cut update (its backup), then from this one.
+  const mark = (change: UpdateMarker) => writeMarker(o.appDir, { ...readMarker(o.appDir), ...change });
 
-  const restoreBackup = async (): Promise<void> => {
-    if (!backupFile) return;
-    log.info(`Restoring the database from ${backupFile}`);
+  const undo = async (): Promise<void> => {
     stopService(log, API_SERVICE);
-    await withClient(superUrl, async (c) => {
-      await c.query(`DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`);
-      await c.query(`CREATE DATABASE ${DB_NAME} OWNER ${secrets.dbUser} ENCODING 'UTF8' TEMPLATE template0`);
-      await c.query(`REVOKE ALL ON DATABASE ${DB_NAME} FROM PUBLIC`);
-    });
-    run(log, join(p.pgBin, "pg_restore.exe"), ["-h", "127.0.0.1", "-p", "5433", "-U", secrets.pgSuperuser, "-d", DB_NAME, "--exit-on-error", backupFile], {
-      code: "E_RESTORE",
-      env: { ...process.env, PGPASSWORD: secrets.pgSuperPassword },
-      timeoutMs: 600_000,
-    });
-    log.info("Database restored as it was before the update");
+    await undoChanges(log, o.appDir, p, cfg, true);
   };
 
   const steps: Step[] = [
@@ -124,22 +228,23 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
     {
       name: "pg-start",
       code: "E_PG_START",
-      run: async () => {
-        if (serviceStatus(log, PG_SERVICE) !== "Running") startService(log, PG_SERVICE, "E_PG_START");
-        if (!(await waitFor(() => pgReady(log, p.pgBin), 90_000))) {
-          logPostgresDiagnostics(log, p.pgBin, p.pgData);
-          throw new SetupError("E_PG_START", "PostgreSQL did not become ready");
-        }
-      },
+      run: () => ensurePostgres(log, p),
+    },
+    {
+      // An earlier update was cut (power cut) after it began to change the database: start again from its backup.
+      name: "recover",
+      code: "E_RESTORE",
+      run: async () => void (await undoChanges(log, o.appDir, p, cfg)),
     },
     {
       name: "backup",
       code: "E_BACKUP",
-      run: () => {
+      run: async () => {
         // Automatic full backup before any migration (SPEC 6.3).
         mkdirSync(p.backupDir, { recursive: true });
         restrictAcl(log, p.backupDir);
-        backupFile = join(p.backupDir, `pre-update-${stamp()}.dump`);
+        const backupAt = new Date().toISOString();
+        const backupFile = join(p.backupDir, `pre-update-${stamp()}.dump`);
         const env = { ...process.env, PGPASSWORD: secrets.pgSuperPassword };
         run(log, join(p.pgBin, "pg_dump.exe"), ["-h", "127.0.0.1", "-p", "5433", "-U", secrets.pgSuperuser, "-Fc", "-f", backupFile, DB_NAME], {
           code: "E_BACKUP",
@@ -148,8 +253,9 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
         });
         // Readability check: the archive must list its contents.
         run(log, join(p.pgBin, "pg_restore.exe"), ["--list", backupFile], { code: "E_BACKUP" });
-        const hash = sha256File(backupFile);
-        writeFileSync(`${backupFile}.sha256`, `${hash}  ${backupFile.split(/[\\/]/).pop() ?? ""}\r\n`);
+        const hash = await sha256File(backupFile);
+        writeFingerprint(backupFile, hash);
+        mark({ backup: backupFile, backupAt });
         log.info(`Backup OK: ${backupFile} sha256=${hash}`);
       },
     },
@@ -165,16 +271,17 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
       name: "migrations",
       code: "E_MIGRATION",
       run: async () => {
+        mark({ db: "changing" });
         try {
           const applied = await migrate(ownerUrl);
           log.info(`Migrations applied: ${applied.join(", ") || "none"}`);
         } catch (error) {
           // Earlier migrations of this run may be committed: go back to the backup.
-          await restoreBackup();
+          await undo();
           throw error;
         }
       },
-      undo: restoreBackup,
+      undo,
     },
     {
       name: "bootstrap",
@@ -190,7 +297,10 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
       code: "E_SERVICE_INSTALL",
       run: () => {
         const previous = existsSync(p.winswXml) ? readFileSync(p.winswXml, "utf8") : "";
-        if (previous) writeFileSync(`${p.winswXml}.previous`, previous);
+        if (previous) {
+          writeFileSync(`${p.winswXml}.previous`, previous);
+          mark({ service: "changing" });
+        }
         writeFileSync(p.winswXml, winswXml({
           nodeExe: p.nodeExe,
           mainJs: p.mainJs,
@@ -210,9 +320,7 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
         restrictAcl(log, p.serviceDir);
         run(log, p.winswExe, ["refresh"], { allowFail: true });
       },
-      undo: () => {
-        if (existsSync(`${p.winswXml}.previous`)) writeFileSync(p.winswXml, readFileSync(`${p.winswXml}.previous`));
-      },
+      // Undone with the database (undoChanges).
     },
     {
       name: "api-start",
@@ -243,6 +351,8 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
     ? { ok: true, port: state.port, urls: lanUrls(state.port), localUrl: localUrl(state.port), fingerprint, dataDir: state.dataDir }
     : { ok: false, errorCode: outcome.errorCode, failedStep: outcome.failedStep, message: outcome.message };
   writeResult(log, o.resultFile, result);
+  // Last: from here the new program is the good one, whatever happens to setup.
+  if (outcome.ok) clearMarker(o.appDir);
   return result;
 }
 

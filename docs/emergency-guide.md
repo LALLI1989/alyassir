@@ -39,6 +39,15 @@
 - من Windows: «ابدأ»، ثم «الطاقة»، ثم «إيقاف التشغيل». **لا تنزع الكهرباء** والحاسوب يعمل.
 - عند الإقلاع يعود الخادم وقاعدة البيانات وحدهما، وتؤخذ النسخة اليومية الفائتة تلقائيًا.
 
+## 6. شريط أحمر: ساعة حاسوب الخادم
+- التسجيل متوقف حتى لا تُكتب تواريخ خاطئة. القراءة تعمل.
+- **الساعة خاطئة؟** على حاسوب الخادم: «إعدادات ويندوز»، ثم «الوقت واللغة»، ثم «التاريخ والوقت». صحّح التاريخ والساعة والمنطقة الزمنية (الدار البيضاء). يعود العمل وحده خلال دقيقة.
+- **الساعة صحيحة؟** (مثلًا بعد عطلة أطول من 7 أيام) المدير يضغط «الوقت صحيح» ويكتب كلمة مروره.
+
+## 7. تحديث لم ينجح
+- **«عاد البرنامج السابق»:** تابعوا العمل عاديًا، ثم أرسل صورة الشاشة إلى الدعم.
+- **انقطعت الكهرباء وسط التحديث، أو الخادم لا يجيب:** أعد تشغيل الحاسوب، ثم شغّل **المثبّت نفسه** من جديد. لا تحذف أي ملف.
+
 ---
 
 # Guide d'urgence — Alyassir (une page, à imprimer et garder près du serveur)
@@ -81,3 +90,12 @@
 ## 5. Éteindre correctement le serveur
 - Dans Windows : « Démarrer », puis « Marche/Arrêt », puis « Arrêter ». **Ne coupez jamais le courant** pendant que l'ordinateur tourne.
 - Au démarrage, le serveur et la base reviennent tout seuls ; la sauvegarde quotidienne manquée est faite automatiquement.
+
+## 6. Barre rouge : l'heure de l'ordinateur serveur
+- L'enregistrement est arrêté pour ne pas écrire de fausses dates. La lecture fonctionne.
+- **L'heure est fausse ?** Sur l'ordinateur serveur : « Paramètres Windows », puis « Heure et langue », puis « Date et heure ». Corrigez la date, l'heure et le fuseau horaire (Casablanca). Le travail reprend tout seul en une minute.
+- **L'heure est juste ?** (par exemple après plus de 7 jours de congé) Le gérant clique sur « L'heure est juste » et tape son mot de passe.
+
+## 7. Une mise à jour n'a pas réussi
+- **« Le programme précédent est de retour » :** continuez à travailler, puis envoyez une photo de l'écran au support.
+- **Coupure de courant pendant la mise à jour, ou le serveur ne répond pas :** redémarrez l'ordinateur, puis relancez **le même programme d'installation**. Ne supprimez aucun fichier.

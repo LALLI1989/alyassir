@@ -1,7 +1,9 @@
 import { pendingMigrations } from "@alyassir/db";
+import { join } from "node:path";
 import { Pool } from "pg";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
+import { markServerStarted } from "./setup/update-marker";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -19,6 +21,12 @@ async function main(): Promise<void> {
   const app = await createApp(config);
   await app.listen(config.port, config.host);
   console.log(`Alyassir server listening on ${config.tls ? "https" : "http"}://${config.host}:${config.port}`);
+  // During an update only: this new program works, so it is the one to keep (see update-marker.ts).
+  try {
+    markServerStarted(join(__dirname, "..", ".."));
+  } catch (error) {
+    console.error("Update marker:", error instanceof Error ? error.message : String(error));
+  }
 }
 
 main().catch((error: unknown) => {

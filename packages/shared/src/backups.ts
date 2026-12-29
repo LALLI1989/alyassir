@@ -26,6 +26,8 @@ export type BackupSettings = z.infer<typeof backupSettingsSchema>;
 export const backupDirSchema = z.object({ path: z.string().trim().min(3, "required").max(260) });
 /** The manager types his password again before a restore (explicit confirmation, SPEC 20). */
 export const restoreSchema = z.object({ password: z.string().min(1, "required").max(200) });
+/** The manager types his password again to say that the server's clock is right (28/12/2026). */
+export const confirmClockSchema = z.object({ password: z.string().min(1, "required").max(200) });
 export const usbSkipSchema = z.object({ reason: z.string().trim().min(3, "reason_required").max(500) });
 export const usbCopySchema = z.object({ drive: z.string().regex(/^[A-Z]:$|^test$/, "invalid") });
 

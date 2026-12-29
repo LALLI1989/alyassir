@@ -473,6 +473,9 @@
       "backup_folder": "Changement du dossier des sauvegardes",
       "backup_usb": "Copie USB",
       "backup_usb_skip": "Copie USB passée",
+      "system_clock_doubt": "Heure du serveur douteuse",
+      "system_clock_ok": "Heure du serveur de nouveau correcte",
+      "system_clock_confirm": "Heure du serveur confirmée",
       "system_restore_as_server": "Restauration comme serveur",
       "historical_open": "Ouverture de la saisie de l'historique",
       "historical_go_live": "Début du travail réel sans historique",
@@ -621,6 +624,7 @@
       "BACKUP_NEWER": "Cette sauvegarde vient d'une version plus récente du programme. Mettez d'abord le programme à jour.",
       "RESTORE_FAILED": "La restauration a échoué ; les données sont revenues comme avant.",
       "RESTORING": "Restauration d'une sauvegarde en cours. Attendez une minute puis réessayez.",
+      "CLOCK_DOUBTFUL": "L'heure de l'ordinateur serveur n'est pas sûre : rien de nouveau n'est enregistré tant qu'elle n'est pas corrigée ou confirmée par le gérant.",
       "USB_BACKUP_REQUIRED": "La copie USB du mois est obligatoire avant de continuer.",
       "USB_NOT_AT_SERVER": "La copie USB se fait uniquement depuis l'ordinateur serveur.",
       "USB_DRIVE_MISSING": "Clé absente, ou impossible d'y écrire.",
@@ -1694,6 +1698,21 @@
     },
     "renewalRate": "Taux de renouvellement : {{rate}} % ({{renewed}} sur {{decided}}), sans compter {{upcoming}} pas encore échues ni renouvelées.",
     "changeClient": "Changer de client"
+  },
+  "clock": {
+    "reasons": {
+      "back": "L'heure de l'ordinateur serveur est revenue en arrière.",
+      "jump": "L'heure de l'ordinateur serveur a sauté en avant.",
+      "off": "L'ordinateur serveur est resté éteint plus de 7 jours : sa date doit être confirmée."
+    },
+    "shows": "Le serveur affiche maintenant : {{time}}. La lecture reste possible ; l'enregistrement, les SMS automatiques et les sauvegardes sont arrêtés.",
+    "manager": "Si cette heure est fausse, corrigez la date, l'heure et le fuseau horaire dans Windows sur l'ordinateur serveur. Si elle est juste, confirmez-la.",
+    "employee": "Prévenez le gérant : il corrige ou confirme l'heure de l'ordinateur serveur.",
+    "confirm": "L'heure est juste",
+    "confirmTitle": "Confirmer l'heure du serveur",
+    "confirmText": "Comparez cette date et cette heure avec votre téléphone. Ne confirmez que si elles sont justes :",
+    "password": "Votre mot de passe pour confirmer",
+    "confirmYes": "Oui, la date et l'heure sont justes"
   },
   "backups": {
     "title": "Sauvegardes",

@@ -9,6 +9,7 @@ import {
   cancelPaymentSchema,
   rejectPaymentSchema,
 } from "@alyassir/shared";
+import { AllowedWhenClockDoubtful } from "./clock/clock.guard";
 import { ManagerOnly, RequirePermission } from "./common/access";
 import { Ctx, CurrentUser, type AuthUser, type RequestContext } from "./common/context";
 import { ApiException } from "./common/errors";
@@ -29,6 +30,7 @@ export class PolicyPaymentsController {
   /** Instalments shown before saving, computed by the server (SPEC 14.4). */
   @RequirePermission("policies.view")
   @LateEntryAllowed()
+  @AllowedWhenClockDoubtful()
   @Post("instalments-preview")
   @HttpCode(200)
   preview(@Body() body: unknown) {

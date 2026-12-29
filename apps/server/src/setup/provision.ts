@@ -103,7 +103,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
         // Read (and delete) the manager's password file first, whatever happens next.
         bootstrap = readBootstrap(o.bootstrapFile, log, { restore: !!o.restoreFile });
         if (bootstrap.managerPassword) log.addSecret(bootstrap.managerPassword);
-        if (o.restoreFile) checkRestoreFile(log, o.restoreFile, p.pgBin);
+        if (o.restoreFile) await checkRestoreFile(log, o.restoreFile, p.pgBin);
         if (process.platform !== "win32") throw new SetupError("E_NOT_WINDOWS", "Setup runs on Windows only");
         for (const f of [join(p.pgBin, "initdb.exe"), join(p.pgBin, "pg_ctl.exe"), p.nodeExe, p.mainJs, p.winswSource]) {
           if (!existsSync(f)) throw new SetupError("E_FILES_MISSING", `Missing installed file ${f}`);

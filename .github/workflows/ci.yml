@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: ["**"]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -42,9 +41,56 @@ jobs:
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
+  # The Linux tests run side by side and first: a mistake shows in minutes and spends no Windows time
+  # (private repository: the free minutes are counted, Windows twice).
   tests:
-    name: Server and app tests (real PostgreSQL 16)
+    name: Types and server tests (real PostgreSQL 16)
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alyassir
+          POSTGRES_PASSWORD: alyassir
+          POSTGRES_DB: alyassir_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U alyassir"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://alyassir:alyassir@127.0.0.1:5432/alyassir_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: tooling/ci-run.sh install pnpm install --no-frozen-lockfile
+      - name: Dependency boundaries
+        if: ${{ !cancelled() }}
+        run: tooling/ci-run.sh boundaries node tooling/check-boundaries.mjs
+      - name: Build packages
+        run: tooling/ci-run.sh build pnpm turbo run build --filter=@alyassir/server...
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: tooling/ci-run.sh typecheck pnpm turbo run typecheck --continue
+      # Backups and restore are tested with the real pg_dump / pg_restore of PostgreSQL 16 (Phase 6B).
+      - name: PostgreSQL 16 tools
+        run: |
+          sudo apt-get install -y -q postgresql-client-16 >/dev/null
+          echo "ALYASSIR_TEST_PG_BIN=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+      - name: Tests (server on real PostgreSQL, packages, app)
+        if: ${{ !cancelled() }}
+        run: tooling/ci-run.sh tests pnpm turbo run test --concurrency=1 --continue
+
+  interface:
+    name: Interface tests in a browser (Playwright)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: write
     services:
@@ -66,34 +112,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
       - name: Install
         run: tooling/ci-run.sh install pnpm install --no-frozen-lockfile
-      - name: Dependency boundaries
-        if: ${{ !cancelled() }}
-        run: tooling/ci-run.sh boundaries node tooling/check-boundaries.mjs
       - name: Build packages
         run: tooling/ci-run.sh build pnpm turbo run build --filter=@alyassir/server...
-      - name: Type check
-        if: ${{ !cancelled() }}
-        run: tooling/ci-run.sh typecheck pnpm turbo run typecheck --continue
       # Backups and restore are tested with the real pg_dump / pg_restore of PostgreSQL 16 (Phase 6B).
       - name: PostgreSQL 16 tools
         run: |
           sudo apt-get install -y -q postgresql-client-16 >/dev/null
           echo "ALYASSIR_TEST_PG_BIN=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
           /usr/lib/postgresql/16/bin/pg_dump --version
-      - name: Tests (server on real PostgreSQL, packages, app)
-        if: ${{ !cancelled() }}
-        run: tooling/ci-run.sh tests pnpm turbo run test --concurrency=1 --continue
       - name: Interface tests in a browser (Playwright)
-        if: ${{ !cancelled() }}
         working-directory: apps/desktop
         run: |
           pnpm exec playwright install --with-deps chromium
           ../../tooling/ci-run.sh playwright pnpm exec playwright test
-      - name: Browser demo for GitHub Codespaces starts and answers
-        if: ${{ !cancelled() }}
-        run: tooling/ci-run.sh demo tooling/demo/smoke.sh
       # Screenshots of the real interface, published on the "screenshots" branch for the owner.
       - name: Publish screenshots
         if: ${{ success() && github.event_name == 'push' }}
@@ -109,10 +143,50 @@ jobs:
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screenshots
       - uses: actions/upload-artifact@v4
         if: failure()
+        continue-on-error: true
         with:
           name: playwright-report
           path: apps/desktop/test-results
-          retention-days: 7
+          retention-days: 3
+
+  demo:
+    name: Browser demo and desktop connection logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alyassir
+          POSTGRES_PASSWORD: alyassir
+          POSTGRES_DB: alyassir_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U alyassir"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://alyassir:alyassir@127.0.0.1:5432/alyassir_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: tooling/ci-run.sh install pnpm install --no-frozen-lockfile
+      - name: Build packages
+        run: tooling/ci-run.sh build pnpm turbo run build --filter=@alyassir/server...
+      # Backups and restore are tested with the real pg_dump / pg_restore of PostgreSQL 16 (Phase 6B).
+      - name: PostgreSQL 16 tools
+        run: |
+          sudo apt-get install -y -q postgresql-client-16 >/dev/null
+          echo "ALYASSIR_TEST_PG_BIN=/usr/lib/postgresql/16/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+      - name: Browser demo for GitHub Codespaces starts and answers
+        run: |
+          (cd apps/desktop && pnpm exec playwright install --with-deps chromium)
+          tooling/ci-run.sh demo tooling/demo/smoke.sh
       - name: Desktop connection logic (Rust unit tests)
         if: ${{ !cancelled() }}
         working-directory: apps/desktop/src-tauri
@@ -131,13 +205,11 @@ jobs:
       - name: Start the demo container and check it answers
         run: tooling/ci-run.sh codespaces tooling/demo/devcontainer-check.sh
 
-  windows-installer:
-    name: Build installer and test it on clean Windows
+  windows-build:
+    name: Build the installer
+    needs: [tests, interface, demo, codespaces-demo]
     runs-on: windows-2022
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -165,55 +237,92 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: ./installer/scripts/stage.ps1 -Version 0.1.0
-      - uses: actions/upload-artifact@v4
+      # The build machine has Microsoft's Visual C++ library, a new agency computer may not (28/12/2026).
+      - name: The database and the server start on a bare Windows
+        shell: pwsh
+        run: ./installer/tests/clean-windows.ps1 -Stage installer/stage
+      # Handed to the next jobs through the cache (10 GB free, removed by itself after 7 days), not as an
+      # artifact: the private repository has only 500 MB for those (29/12/2026). The owner's link is the release below.
+      - uses: actions/cache/save@v4
         with:
-          name: Alyassir-Setup
-          path: installer/output/*.exe
-          retention-days: 30
-      # The Phase 7 installer, to test updating a server installed by the previous phase.
-      - name: Download the previous installer (Phase 7)
-        id: previous
-        continue-on-error: true
-        uses: actions/download-artifact@v4
+          path: installer/output
+          key: installer-${{ github.run_id }}
+          enableCrossOsArchive: true
+
+  windows-installer:
+    name: Installer on clean Windows (${{ matrix.group }})
+    needs: windows-build
+    runs-on: windows-2022
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [install, failures, cut]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: Alyassir-Setup
-          run-id: 40921552257
-          github-token: ${{ github.token }}
-          path: installer/previous
+          path: installer/output
+          key: installer-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        if: matrix.group == 'install'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-win-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-win-
+      # Updates are tested from the program the agency has today: the last published installer.
+      - name: Download the published installer
+        if: matrix.group != 'install'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "Alyassir-Setup.exe" --dir installer/previous
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Published installer::could not be downloaded"; exit 1 }
+          Write-Host "::notice title=Published installer::$((Get-FileHash installer/previous/Alyassir-Setup.exe).Hash)"
       - name: Test installer end to end
         shell: pwsh
         run: |
           $setup = (Get-ChildItem installer/output/*.exe | Select-Object -First 1).FullName
           $previous = (Get-ChildItem installer/previous/*.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
-          if (-not $previous) { Write-Host "::warning title=Update test::Phase 7 installer not available; update-from-Phase-7 scenario skipped" }
-          ./installer/tests/e2e.ps1 -Setup $setup -PreviousSetup "$previous"
+          ./installer/tests/e2e.ps1 -Setup $setup -PreviousSetup "$previous" -Group ${{ matrix.group }}
+      # Only to look for a mistake; a full artifact storage must not fail a test that passed.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
+        continue-on-error: true
         with:
-          name: installer-test-logs
+          name: installer-test-logs-${{ matrix.group }}
           path: ${{ runner.temp }}/alyassir-logs
-          retention-days: 14
+          retention-days: 3
 
   # Phase 8A: a permanent download link for the owner (no sign-in, no expiry), after every
   # successful merge into main: https://github.com/<repo>/releases/latest/download/Alyassir-Setup.exe
   release:
     name: Publish the installer (GitHub Releases)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [tests, windows-installer]
+    # "[no release]" in the message of the merge: tested, but published later with the next one (owner decision 29/12/2026).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[no release]')
+    needs: [windows-installer]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: Alyassir-Setup
-          path: dist
+          path: installer/output
+          key: installer-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          exe=$(ls dist/*.exe | head -n 1)
+          exe=$(ls installer/output/*.exe | head -n 1)
           cp "$exe" Alyassir-Setup.exe
           tag="v0.1.0-${GITHUB_SHA::7}"
           gh release create "$tag" Alyassir-Setup.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \

@@ -85,12 +85,21 @@ export function removeBackup(path: string): void {
   rmSync(`${path}.sha256`, { force: true });
 }
 
+/** Whatever the date says, the newest backups always stay (owner decision 28/12/2026). */
+export const ALWAYS_KEEP = { hourly: 24, daily: 7 } as const;
+
 /** Removes what is past its keeping time (hourly 30 days; daily, manual, safety 6 months). Returns the names removed. */
 export function cleanOld(files: BackupFile[], today: string): string[] {
   const removed: string[] = [];
+  const keep = new Set<string>();
+  for (const kind of ["hourly", "daily"] as const) {
+    // Names hold the day and hour, so they sort by date.
+    const newest = files.filter((f) => f.kind === kind).sort((a, b) => (a.name < b.name ? 1 : -1));
+    for (const f of newest.slice(0, ALWAYS_KEEP[kind])) keep.add(f.path);
+  }
   for (const f of files) {
     if (f.kind === "pre_update" || f.kind === "usb") continue;
-    if (isExpired(f.kind, f.day, today)) {
+    if (!keep.has(f.path) && isExpired(f.kind, f.day, today)) {
       removeBackup(f.path);
       removed.push(f.name);
     }

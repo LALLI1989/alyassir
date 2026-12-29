@@ -304,7 +304,8 @@ jobs:
   # successful merge into main: https://github.com/<repo>/releases/latest/download/Alyassir-Setup.exe
   release:
     name: Publish the installer (GitHub Releases)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # "[no release]" in the message of the merge: tested, but published later with the next one (owner decision 29/12/2026).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[no release]')
     needs: [windows-installer]
     runs-on: ubuntu-24.04
     permissions:

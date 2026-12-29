@@ -26,8 +26,9 @@
 4. المدير يقرأ رسائل البرنامج: الفروق، الأقساط التي صارت ديونًا، المصاريف المنتظرة.
 
 ## خلال الأسبوع (مرة واحدة على الأقل)
-- افتح drive.google.com وتأكد أن نسخ اليوم موجودة في مجلد النسخ، ثم اضغط «تأكدت» في البرنامج.
-- انسخ نسخة إلى مفتاح USB من حاسوب الخادم («انسخ الآن إلى USB»)، وتأكد من وجود الملف على المفتاح.
+- في «النسخ الاحتياطية»: أنشئ رقم القفل، واطبع ورقتين، واكتب آخر 5 أرقام. ثم اختر مفتاح USB الذي يبقى في الخادم.
+- افتح drive.google.com، ثم مجلد النسخ، ثم `hourly`، واكتب في البرنامج تاريخ آخر مجلد تراه، واضغط «تحقق».
+- في اليوم التالي تأكد في «النسخ الاحتياطية» أن نسخة وصلت إلى مفتاح USB.
 - جرّب **انقطاع الشبكة:** أطفئ حاسوب الخادم إطفاءً صحيحًا. تظهر رسالة «تعذّر الوصول إلى الخادم» على الحواسيب، ولا يُسجَّل شيء. استعمل الوصولات الورقية، ثم أدخلها بعد عودة الخادم مع رقم الوصل الورقي.
 - كل موظف ينفّذ مرة واحدة على الأقل: استلام الدرج، بوليصة جديدة، تسجيل أداء، مصروف، إغلاق.
 
@@ -35,7 +36,7 @@
 تُترك عند تحقق كل ما يلي:
 - **خمسة أيام عمل** بلا فرق غير مفسَّر بين الدفتر والبرنامج: النقد، وعدد البوالص، والمبالغ.
 - كل موظف أتمّ العمليات الأساسية دون مساعدة.
-- النسخ تظهر في Google Drive، ونسخة USB ناجحة.
+- النسخ تظهر في Google Drive وهي مقفلة، ونسخة USB ناجحة، وورقتا الرقم في مكانين آمنين.
 - المدير راجع تقرير الأداءات وتقرير الدرج للأسبوع ووجدهما صحيحين.
 
 بعدها يُعتمد البرنامج وحده، **ويبقى دفتر الوصولات الورقية المرقمة** للطوارئ فقط (دليل الطوارئ).
@@ -91,8 +92,9 @@
 4. Le gérant lit les messages du programme : écarts, échéances devenues impayés, dépenses en attente.
 
 ## Pendant la semaine (au moins une fois)
-- Ouvrez drive.google.com et vérifiez que les sauvegardes du jour sont dans le dossier, puis cliquez « J'ai vérifié » dans le programme.
-- Faites une copie sur clé USB depuis le serveur (« Copier sur la clé USB ») et vérifiez le fichier sur la clé.
+- Dans « Sauvegardes » : créez le code, imprimez deux feuilles et saisissez les 5 derniers chiffres. Choisissez ensuite la clé USB qui reste sur le serveur.
+- Ouvrez drive.google.com, puis le dossier des sauvegardes, puis `hourly`, saisissez dans le programme la date du dernier dossier que vous y voyez, et cliquez « Vérifier ».
+- Le lendemain, vérifiez dans « Sauvegardes » qu'une copie est arrivée sur la clé USB.
 - Essayez **une coupure** : éteignez correctement le serveur. Les postes affichent « Impossible de joindre le serveur » et rien ne s'enregistre. Utilisez les reçus papier, puis saisissez-les au retour du serveur avec leur numéro.
 - Chaque employé fait au moins une fois : prise de caisse, nouvelle police, paiement, dépense, clôture.
 
@@ -100,7 +102,7 @@
 Quand tout ceci est vrai :
 - **cinq jours ouvrés** sans écart inexpliqué entre le registre et le programme (espèces, nombre de polices, montants) ;
 - chaque employé a fait les opérations de base sans aide ;
-- les sauvegardes apparaissent dans Google Drive et une copie USB a réussi ;
+- les sauvegardes apparaissent dans Google Drive, verrouillées, une copie USB a réussi, et les deux feuilles du code sont en lieu sûr ;
 - le gérant a revu les rapports de paiements et de caisse de la semaine et les a trouvés justes.
 
 Ensuite, seul le programme fait foi ; **le carnet de reçus papier pré-numérotés** reste pour les pannes (Guide d'urgence).

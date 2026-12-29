@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statfsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { schema } from "@alyassir/db";
-import { localClock, usbCopiesToRemove, usbGateState, usbGateTimes, type UsbGateState } from "@alyassir/domain";
+import { businessDay, dailySlot, localClock, usbCopiesToRemove, usbGateState, usbGateTimes, type UsbGateState } from "@alyassir/domain";
 import type { UsbStateDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import { ClockService } from "../clock/clock.service";
@@ -17,11 +18,13 @@ import { DatabaseService } from "../database.service";
 import { MessagesService } from "../messages/messages.service";
 import { messageManager } from "../money/payments.service";
 import { RealtimeService } from "../realtime/realtime.service";
-import { BackupsService } from "./backups.service";
+import { BackupsService, errorText, type TakenBackup } from "./backups.service";
 import { sha256File, writeFingerprint } from "./pg";
 
 const exec = promisify(execFile);
 type Gate = typeof schema.usbBackupGates.$inferSelect;
+/** On the key that stays plugged in, inside its Alyassir folder: says which key it is. */
+const KEY_FILE = "wakalati-key.json";
 
 /** The request comes from the server computer itself (only there is the USB key). */
 export function isServerAddress(ip: string | null | undefined): boolean {
@@ -35,6 +38,8 @@ export function isServerAddress(ip: string | null | undefined): boolean {
  * Monthly USB copy (owner decision 29/10/2026, replaces "every Friday" of SPEC 20): first Friday at
  * the USB time a reminder for everyone; from the start of the next working day, if still not done,
  * the application stops on every computer until it is done or skipped with a reason.
+ * A key that stays plugged in (chosen once by the manager, 29/12/2026) is copied to every day by the
+ * server itself, and each copy counts for its month: nobody has anything to do.
  */
 @Injectable()
 export class UsbService {
@@ -117,6 +122,15 @@ export class UsbService {
     const state = await this.refresh();
     const gate = this.cached.gate;
     const atServer = isServerAddress(ip);
+    const [watch] = await this.database.db.select().from(schema.backupWatch).where(eq(schema.backupWatch.id, 1));
+    const [copied] = watch?.usbKeyId
+      ? await this.database.db
+          .select({ at: schema.backupRuns.finishedAt })
+          .from(schema.backupRuns)
+          .where(and(eq(schema.backupRuns.kind, "usb"), eq(schema.backupRuns.status, "ok")))
+          .orderBy(desc(schema.backupRuns.finishedAt))
+          .limit(1)
+      : [];
     const [last] = await this.database.db
       .select({ at: schema.usbBackupGates.doneAt, by: schema.users.displayName })
       .from(schema.usbBackupGates)
@@ -131,19 +145,17 @@ export class UsbService {
       drives: atServer && this.backups.enabled ? await this.drives() : [],
       canSkip: this.canSkip(user),
       lastDone: last?.at ? { at: last.at.toISOString(), by: last.by ?? null } : null,
+      auto: watch?.usbKeyId ? { label: watch.usbKeyLabel ?? "", lastAt: copied?.at?.toISOString() ?? null } : null,
+      canChoose: user.role === "manager",
     };
   }
 
-  /** Copies a fresh backup to the key, reads it back to check it, keeps the 6 newest copies there. */
-  async copy(ctx: RequestContext, user: AuthUser, drive: string, ip: string | null): Promise<UsbStateDto> {
+  /** Takes a fresh backup and copies it to the key, reads it back to check it, removes the old copies there. */
+  private async copyTo(drive: string, slot: string, requestedBy: string | null, now: Date): Promise<TakenBackup | null> {
     const cfg = this.backups.config;
     if (!cfg) throw new ApiException("BACKUPS_UNAVAILABLE");
-    if (!isServerAddress(ip)) throw new ApiException("USB_NOT_AT_SERVER");
-    if (!(await this.drives()).some((d) => d.drive === drive)) throw new ApiException("USB_DRIVE_MISSING");
-    const now = new Date();
-    const temp = join(cfg.internalDir, "usb-temp");
-    const taken = await this.backups.take("usb", now.toISOString(), user.id, now, temp);
-    if (!taken) throw new ApiException("BACKUP_BUSY");
+    const taken = await this.backups.take("usb", slot, requestedBy, now, join(cfg.internalDir, "usb-temp"));
+    if (!taken) return null;
     const folder = join(this.root(drive), "Alyassir");
     let target = "";
     try {
@@ -154,33 +166,132 @@ export class UsbService {
       writeFingerprint(target, taken.sha256);
     } catch (error) {
       if (target) rmSync(target, { force: true });
-      this.logger.error(`USB copy failed: ${error instanceof Error ? error.message : String(error)}`);
-      throw new ApiException("USB_DRIVE_MISSING");
+      // The backup itself was good, but it is not on the key: this copy may be tried again.
+      const message = `USB: ${errorText(error)}`;
+      await this.database.db.update(schema.backupRuns).set({ status: "failed", error: message.slice(0, 2000), finishedAt: new Date() }).where(eq(schema.backupRuns.id, taken.runId));
+      this.logger.error(`USB copy failed: ${errorText(error)}`);
+      throw new ApiException("USB_DRIVE_MISSING", { message });
     } finally {
       rmSync(taken.path, { force: true });
       rmSync(`${taken.path}.sha256`, { force: true });
     }
-    const copies = readdirSync(folder).filter((n) => /^alyassir-usb-.*\.dump$/.test(n));
-    for (const old of usbCopiesToRemove(copies)) {
+    for (const old of usbCopiesToRemove(readdirSync(folder).filter((n) => /^alyassir-usb-.*\.dump(\.enc)?$/.test(n)))) {
       rmSync(join(folder, old), { force: true });
       rmSync(join(folder, `${old}.sha256`), { force: true });
     }
+    return taken;
+  }
 
+  /** The copy counts for its month, even when made early (before the reminder). `by`: null for the server itself. */
+  private async monthDone(tx: Tx, now: Date, by: string | null, file: string): Promise<string> {
     const month = localClock(now).day.slice(0, 7);
     const wh = await this.backups.workHours();
     const times = usbGateTimes(month, wh, wh.usbTime, now);
+    await tx
+      .insert(schema.usbBackupGates)
+      .values({ month, dueOn: times.dueOn, remindFrom: times.remindFrom, blockFrom: times.blockFrom })
+      .onConflictDoNothing();
+    await tx.update(schema.usbBackupGates).set({ doneAt: now, doneBy: by, doneFile: file }).where(eq(schema.usbBackupGates.month, month));
+    return month;
+  }
+
+  /** The copy asked by a person at the server computer. */
+  async copy(ctx: RequestContext, user: AuthUser, drive: string, ip: string | null): Promise<UsbStateDto> {
+    if (!this.backups.config) throw new ApiException("BACKUPS_UNAVAILABLE");
+    if (!isServerAddress(ip)) throw new ApiException("USB_NOT_AT_SERVER");
+    if (!(await this.drives()).some((d) => d.drive === drive)) throw new ApiException("USB_DRIVE_MISSING");
+    const now = new Date();
+    const taken = await this.copyTo(drive, now.toISOString(), user.id, now);
+    if (!taken) throw new ApiException("BACKUP_BUSY");
     await this.database.db.transaction(async (tx) => {
-      // Done early in the month (before the reminder): the copy counts for the month.
-      await tx
-        .insert(schema.usbBackupGates)
-        .values({ month, dueOn: times.dueOn, remindFrom: times.remindFrom, blockFrom: times.blockFrom })
-        .onConflictDoNothing();
-      await tx.update(schema.usbBackupGates).set({ doneAt: now, doneBy: user.id, doneFile: taken.name }).where(eq(schema.usbBackupGates.month, month));
+      const month = await this.monthDone(tx, now, user.id, taken.name);
       await this.audit.record(tx, ctx, { action: "backup.usb", entityType: "backup", entityId: taken.name, after: { file: taken.name, sha256: taken.sha256, month } });
     });
     await this.refresh();
     this.realtime.notifyAll("backups");
     return this.state(user, ip);
+  }
+
+  /** The manager chooses the key that stays plugged into the server (owner decision 29/12/2026). */
+  async chooseKey(ctx: RequestContext, user: AuthUser, drive: string, ip: string | null): Promise<UsbStateDto> {
+    if (!this.backups.config) throw new ApiException("BACKUPS_UNAVAILABLE");
+    if (!isServerAddress(ip)) throw new ApiException("USB_NOT_AT_SERVER");
+    const key = (await this.drives()).find((d) => d.drive === drive);
+    if (!key) throw new ApiException("USB_DRIVE_MISSING");
+    const id = this.keyId(drive) ?? randomUUID();
+    try {
+      mkdirSync(join(this.root(drive), "Alyassir"), { recursive: true });
+      writeFileSync(join(this.root(drive), "Alyassir", KEY_FILE), JSON.stringify({ id }));
+    } catch (error) {
+      this.logger.error(`USB key: ${errorText(error)}`);
+      throw new ApiException("USB_DRIVE_MISSING");
+    }
+    const label = `${key.drive} ${key.label}`.trim();
+    await this.database.db.transaction(async (tx) => {
+      await tx.update(schema.backupWatch).set({ usbKeyId: id, usbKeyLabel: label, usbAlertDay: null }).where(eq(schema.backupWatch.id, 1));
+      await this.audit.record(tx, ctx, { action: "backup.usb_key", entityType: "backup", entityId: "usb", after: { key: label } });
+    });
+    this.realtime.notifyAll("backups");
+    return this.state(user, ip);
+  }
+
+  /** Back to the monthly copy by hand. */
+  async forgetKey(ctx: RequestContext, user: AuthUser, ip: string | null): Promise<UsbStateDto> {
+    await this.database.db.transaction(async (tx) => {
+      const [w] = await tx.select().from(schema.backupWatch).where(eq(schema.backupWatch.id, 1));
+      await tx.update(schema.backupWatch).set({ usbKeyId: null, usbKeyLabel: null, usbAlertDay: null }).where(eq(schema.backupWatch.id, 1));
+      await this.audit.record(tx, ctx, { action: "backup.usb_key", entityType: "backup", entityId: "usb", before: { key: w?.usbKeyLabel ?? null }, after: { key: null } });
+    });
+    this.realtime.notifyAll("backups");
+    return this.state(user, ip);
+  }
+
+  private keyId(drive: string): string | null {
+    try {
+      const id = (JSON.parse(readFileSync(join(this.root(drive), "Alyassir", KEY_FILE), "utf8")) as { id?: unknown }).id;
+      return typeof id === "string" && /^[0-9a-f-]{36}$/.test(id) ? id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Called by the backup schedule: today's copy on the key that stays plugged in, at the time of the
+   * daily backup (after the working hours, or at the first start after them). "missing": the key is not
+   * there; no message for that, the monthly reminder is still in place.
+   */
+  async autoCopy(now: Date): Promise<"nothing" | "missing" | "done"> {
+    if (!this.backups.enabled) return "nothing";
+    const db = this.database.db;
+    const [w] = await db.select().from(schema.backupWatch).where(eq(schema.backupWatch.id, 1));
+    if (!w?.usbKeyId) return "nothing";
+    const slot = `auto:${dailySlot(now, await this.backups.workHours())}`;
+    const [copied] = await db
+      .select({ id: schema.backupRuns.id })
+      .from(schema.backupRuns)
+      .where(and(eq(schema.backupRuns.kind, "usb"), eq(schema.backupRuns.slot, slot), eq(schema.backupRuns.status, "ok")));
+    if (copied) return "nothing";
+    const drive = (await this.drives()).find((d) => this.keyId(d.drive) === w.usbKeyId)?.drive;
+    if (!drive) return "missing";
+    try {
+      const taken = await this.copyTo(drive, slot, null, now);
+      if (!taken) return "nothing";
+      await db.transaction((tx) => this.monthDone(tx, now, null, taken.name));
+    } catch (error) {
+      // A real problem with a key that is there: one message a day (a failed backup has its own message).
+      const today = businessDay(now);
+      if (error instanceof ApiException && error.code === "USB_DRIVE_MISSING" && w.usbAlertDay !== today) {
+        const text = String((error.getResponse() as { message?: string }).message ?? error.code);
+        await db.transaction(async (tx) => {
+          await tx.update(schema.backupWatch).set({ usbAlertDay: today }).where(eq(schema.backupWatch.id, 1));
+          await messageManager(this.messages, tx, "backup_failed", { kind: "usb", error: text.slice(0, 500) });
+        });
+      }
+      throw error;
+    }
+    await this.refresh(now);
+    this.realtime.notifyAll("backups");
+    return "done";
   }
 
   /** Manager, or a supervisor with "skip the USB copy": with a reason, written in the audit log; the manager is told. */

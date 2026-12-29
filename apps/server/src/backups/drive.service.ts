@@ -3,13 +3,14 @@
  * the Google Drive app runs on the server computer (it uploads the backup folder). If it does not,
  * the manager gets one message a day and a warning on the backups screen and the dashboard. The
  * program cannot see whether the files really reached Google, so each week the manager is also
- * reminded to look at drive.google.com and press "I checked".
+ * reminded to look at drive.google.com and type the day of the newest backup he sees there; the program
+ * says whether it is recent (29/12/2026). Two weeks without a good look: a red bar on his screens.
  */
 import { execFile } from "node:child_process";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { schema } from "@alyassir/db";
-import { businessDay, driveCheckDue, hourlySlot, weekMonday, type WorkHours } from "@alyassir/domain";
+import { businessDay, driveCheckDue, driveLookLate, hourlySlot, seenBackupIsRecent, weekMonday, type WorkHours } from "@alyassir/domain";
 import type { DriveStateDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import type { AuthUser, RequestContext } from "../common/context";
@@ -84,22 +85,37 @@ export class DriveService {
 
   async state(now = new Date()): Promise<DriveStateDto> {
     const [w] = await this.database.db.select().from(schema.driveWatch).where(eq(schema.driveWatch.id, 1));
+    const [b] = await this.database.db.select({ since: schema.backupWatch.since }).from(schema.backupWatch).where(eq(schema.backupWatch.id, 1));
     const wh = await this.workHours();
+    const goodLook = w?.confirmedAt ?? b?.since ?? now;
     return {
       running: w?.running ?? null,
       checkedAt: w?.checkedAt ? w.checkedAt.toISOString() : null,
       confirmDue: driveCheckDue(businessDay(now), wh.days, w?.confirmedWeek ?? null),
       confirmedAt: w?.confirmedAt ? w.confirmedAt.toISOString() : null,
+      seenAt: w?.seenAt ? w.seenAt.toISOString() : null,
+      seenDay: w?.seenDay ?? null,
+      seenOk: w?.seenOk ?? null,
+      late: driveLookLate(businessDay(now), businessDay(goodLook)),
     };
   }
 
-  /** The manager looked at drive.google.com and saw today's backup ("I checked"). */
-  async confirm(ctx: RequestContext, user: AuthUser, now = new Date()): Promise<DriveStateDto> {
+  /**
+   * The manager looked at drive.google.com: `day` is the newest backup he saw (null: none), `expected`
+   * the newest one that must be there. The week is checked only when what he saw is recent.
+   */
+  async confirm(ctx: RequestContext, user: AuthUser, look: { day: string | null; expected: string | null }, now = new Date()): Promise<DriveStateDto> {
     if (user.role !== "manager") throw new ApiException("FORBIDDEN");
-    const week = weekMonday(businessDay(now));
+    const today = businessDay(now);
+    if (look.day !== null && look.day > today) throw new ApiException("VALIDATION", { fields: { day: "day_in_future" } });
+    const week = weekMonday(today);
+    const ok = seenBackupIsRecent(look.day, look.expected);
     await this.database.db.transaction(async (tx) => {
-      await tx.update(schema.driveWatch).set({ confirmedWeek: week, confirmedBy: user.id, confirmedAt: now }).where(eq(schema.driveWatch.id, 1));
-      await this.audit.record(tx, ctx, { action: "backup.drive_checked", entityType: "backup", entityId: "drive", after: { week } });
+      await tx
+        .update(schema.driveWatch)
+        .set({ seenDay: look.day, seenOk: ok, seenAt: now, ...(ok ? { confirmedWeek: week, confirmedBy: user.id, confirmedAt: now } : {}) })
+        .where(eq(schema.driveWatch.id, 1));
+      await this.audit.record(tx, ctx, { action: "backup.drive_checked", entityType: "backup", entityId: "drive", after: { week, seen: look.day, expected: look.expected, ok } });
     });
     this.realtime.notifyAll("backups");
     return this.state(now);

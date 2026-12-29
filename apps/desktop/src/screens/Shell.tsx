@@ -60,7 +60,7 @@ import { Historical } from "./Historical";
 import { FirstStartQuestion, HistoricalBar, useHistorical, useOperationDay } from "../components/historical";
 import { Remittance } from "./Remittance";
 import { Reports } from "./Reports";
-import { UsbBanner, UsbBlockPage, useUsb } from "../components/backups";
+import { BackupBanner, UsbBanner, UsbBlockPage, useUsb } from "../components/backups";
 import { ClockBanner, useClock } from "../components/clock";
 import { Users } from "./Users";
 
@@ -343,6 +343,7 @@ export function Shell() {
         </header>
         {clock?.doubtful && <ClockBanner state={clock} />}
         {historical && <HistoricalBar state={historical} day={operationDay} onDay={setOperationDay} onChecklist={() => setPage({ kind: "historical" })} />}
+        <BackupBanner onOpen={() => setPage({ kind: "backups" })} />
         {usb?.state === "remind" && <UsbBanner state={usb} />}
         <main className="flex-1 overflow-auto p-5">
           {mainContent}

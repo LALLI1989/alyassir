@@ -7,6 +7,7 @@ export * from "./cash";
 export * from "./followup";
 export * from "./periods";
 export * from "./backups";
+export * from "./backup-code";
 export * from "./clock";
 export * from "./historical";
 export * from "./recovery";

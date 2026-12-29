@@ -184,6 +184,7 @@ export const agencySettings = pgTable("agency_settings", {
   workStart: text("work_start").notNull(),
   workEnd: text("work_end").notNull(),
   usbTime: text("usb_time").notNull(),
+  driveQuotaGb: integer("drive_quota_gb").notNull().default(15),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: uuid("updated_by"),
   version: integer("version").notNull(),
@@ -935,6 +936,26 @@ export const driveWatch = pgTable("drive_watch", {
   confirmedWeek: day("confirmed_week"),
   confirmedBy: uuid("confirmed_by"),
   confirmedAt: ts("confirmed_at"),
+  seenDay: day("seen_day"),
+  seenOk: boolean("seen_ok"),
+  seenAt: ts("seen_at"),
+});
+
+/** What the server remembers about its own backup checks (owner decision 29/12/2026). One row. */
+export const backupWatch = pgTable("backup_watch", {
+  id: smallint("id").primaryKey(),
+  since: ts("since").notNull(),
+  lockedSince: ts("locked_since"),
+  usbKeyId: uuid("usb_key_id"),
+  usbKeyLabel: text("usb_key_label"),
+  usbAlertDay: day("usb_alert_day"),
+  restoreOkWeek: day("restore_ok_week"),
+  restoreAt: ts("restore_at"),
+  restoreOk: boolean("restore_ok"),
+  restoreFile: text("restore_file"),
+  restoreError: text("restore_error"),
+  reportWeek: day("report_week"),
+  spaceAlertDay: day("space_alert_day"),
 });
 
 /** The last time the server saw, to notice a wrong clock (owner decision 28/12/2026). One row. */

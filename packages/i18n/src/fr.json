@@ -307,6 +307,31 @@
         "subject": "Le téléphone des SMS n'a pas pris les messages",
         "intro": "Des messages attendent depuis plus d'une heure sans que le téléphone les prenne. Vérifiez qu'il est allumé, qu'il a internet et que l'application tourne. Un message non pris dans les 24 heures n'est pas envoyé.",
         "count": "Messages en attente"
+      },
+      "backup_report": {
+        "subject": "Rapport hebdomadaire des sauvegardes",
+        "intro": "Les sauvegardes des sept derniers jours. Il vous reste une chose : vérifier Google Drive dans l'écran « Sauvegardes ».",
+        "count": "Sauvegardes réussies",
+        "last": "Dernière sauvegarde",
+        "test": "Dernier essai de restauration",
+        "testOk": "Réussi, {{time}}",
+        "testFailed": "Échoué, {{time}}",
+        "usb": "Dernière copie USB",
+        "none": "Aucune",
+        "locked": "Verrouillage par code",
+        "yes": "Oui",
+        "no": "Non : créez le code dans l'écran « Sauvegardes »",
+        "space": "Espace"
+      },
+      "backup_space": {
+        "subject": "Espace des sauvegardes presque plein",
+        "intro": "Si l'espace est plein, les sauvegardes ou leur envoi s'arrêtent. Voir l'écran « Sauvegardes »."
+      },
+      "restore_test_failed": {
+        "subject": "Un essai de restauration a échoué",
+        "intro": "Le serveur a essayé de restaurer la dernière sauvegarde, à part des données de l'agence, sans y arriver. Les données de l'agence n'ont pas été touchées. Faites une sauvegarde manuelle dans l'écran « Sauvegardes » ; si l'échec se répète, contactez le support.",
+        "file": "Fichier",
+        "error": "Erreur"
       }
     }
   },
@@ -482,7 +507,14 @@
       "historical_opening": "Solde d'ouverture",
       "historical_correction": "Correction de solde",
       "historical_finish": "Toutes les anciennes saisies sont faites",
-      "settings_sms": "Modification des réglages SMS"
+      "settings_sms": "Modification des réglages SMS",
+      "backup_code_create": "Création du code des sauvegardes",
+      "backup_code_show": "Affichage du code des sauvegardes",
+      "backup_code_confirm": "Début du verrouillage des sauvegardes",
+      "backup_code_use": "Saisie du code des sauvegardes depuis la feuille",
+      "backup_lock_old": "Verrouillage d'anciennes sauvegardes",
+      "backup_usb_key": "Changement de la clé USB permanente",
+      "backup_drive_checked": "Vérification de Google Drive"
     }
   },
   "settings": {
@@ -654,7 +686,10 @@
       "SMS_NOT_CONFIGURED": "Le téléphone des SMS n'est pas réglé. Le gérant le règle dans les paramètres.",
       "SMS_PHONE_UNREACHABLE": "Le téléphone de l'agence ne répond pas. Vérifiez qu'il est allumé, sur le Wi-Fi de l'agence et que l'application tourne. Rien n'a été envoyé.",
       "SMS_PHONE_REFUSED": "Le téléphone de l'agence a refusé le message. Vérifiez le nom d'utilisateur et le mot de passe dans les paramètres.",
-      "SMS_CLOUD_UNREACHABLE": "Impossible de joindre le service des SMS par internet. Vérifiez internet sur l'ordinateur serveur. Rien n'a été envoyé."
+      "SMS_CLOUD_UNREACHABLE": "Impossible de joindre le service des SMS par internet. Vérifiez internet sur l'ordinateur serveur. Rien n'a été envoyé.",
+      "BACKUP_CODE_TYPO": "Ce n'est pas le code de la feuille : il y a une faute de frappe ou il manque un chiffre.",
+      "BACKUP_CODE_WRONG": "Le code ne correspond pas. Vérifiez la feuille imprimée par le programme de cette agence.",
+      "BACKUP_CODE_MISSING": "Cette sauvegarde est verrouillée et le code n'est pas sur ce serveur. Saisissez celui de la feuille dans « Un seul code pour verrouiller les sauvegardes », puis réessayez."
     },
     "fields": {
       "required": "Ce champ est obligatoire.",
@@ -712,7 +747,8 @@
       "settlement_before_declaration": "La date du règlement est antérieure à la déclaration.",
       "address_format": "Adresse incorrecte. Exemple : 192.168.1.50:8080",
       "email_format": "Saisissez une adresse e-mail valide, par exemple contact@agence.ma.",
-      "ice_format": "L'ICE compte 15 chiffres."
+      "ice_format": "L'ICE compte 15 chiffres.",
+      "day_in_future": "Cette date n'est pas encore arrivée."
     }
   },
   "money": {
@@ -1496,7 +1532,10 @@
     "backup": "Dernière sauvegarde",
     "backupNever": "Aucune",
     "backupLate": "En retard : voir l'écran des sauvegardes",
-    "driveNotRunning": "Google Drive ne fonctionne pas sur le serveur"
+    "driveNotRunning": "Google Drive ne fonctionne pas sur le serveur",
+    "backupSpace": "Espace presque plein",
+    "backupTest": "L'essai de restauration a échoué",
+    "backupUnlocked": "Sauvegardes non verrouillées"
   },
   "reports": {
     "title": "Rapports",
@@ -1768,7 +1807,7 @@
     "delete": "Supprimer",
     "deleteConfirm": "Supprimer définitivement le fichier {{name}} ? La suppression est inscrite au journal d'audit.",
     "settings": "Horaires et sauvegardes",
-    "settingsHint": "Sauvegarde chaque heure pendant les horaires, quotidienne après. Copie USB le premier vendredi de chaque mois.",
+    "settingsHint": "Sauvegarde chaque heure pendant les horaires, quotidienne après. Sans clé branchée en permanence sur le serveur, copie USB le premier vendredi de chaque mois.",
     "workDays": "Jours de travail",
     "workStart": "Début",
     "workEnd": "Fin",
@@ -1799,13 +1838,68 @@
       "skip": "Passer cette fois",
       "skipTitle": "Passer la copie USB de ce mois",
       "skipReason": "Motif",
-      "skipHint": "Inscrit au journal d'audit ; le gérant est averti."
+      "skipHint": "Inscrit au journal d'audit ; le gérant est averti.",
+      "auto": "La clé {{label}} reste sur le serveur : la copie s'y fait toute seule chaque jour de travail.",
+      "autoLast": "Dernière copie : {{time}}.",
+      "autoNever": "Aucune copie pour l'instant.",
+      "choose": "Laisser cette clé toujours sur le serveur",
+      "chooseHint": "La copie s'y fait toute seule chaque jour de travail : plus de copie à la main chaque mois.",
+      "forget": "Cette clé ne reste plus sur le serveur"
     },
     "drive": {
       "notRunning": "L'application Google Drive ne fonctionne pas sur l'ordinateur serveur : les sauvegardes ne sont pas envoyées sur Internet. Ouvrez-la et connectez-vous avec le compte de l'agence.",
-      "weekly": "Une fois par semaine : ouvrez drive.google.com et vérifiez que la sauvegarde du jour est dans le dossier des sauvegardes.",
-      "checked": "J'ai vérifié",
-      "lastChecked": "Dernière vérification de Google Drive : {{time}}"
+      "weekly": "Une fois par semaine : ouvrez drive.google.com, puis le dossier des sauvegardes, puis le dossier hourly, et saisissez ici la date du dernier dossier que vous y voyez.",
+      "checked": "Vérifier",
+      "lastChecked": "Dernière vérification de Google Drive : {{time}}",
+      "day": "Date de la dernière sauvegarde dans Google Drive",
+      "notFound": "Je n'en trouve aucune",
+      "again": "Vérifier à nouveau",
+      "good": "C'est bon : les sauvegardes du {{day}} sont arrivées dans Google Drive.",
+      "old": "Les sauvegardes n'arrivent pas dans Google Drive : la dernière que vous y avez vue, du {{day}}, est ancienne. Ouvrez l'application Google Drive sur l'ordinateur serveur, vérifiez qu'elle est connectée au compte de l'agence et que le dossier des sauvegardes y est ajouté, puis vérifiez à nouveau.",
+      "missing": "Les sauvegardes n'arrivent pas dans Google Drive : vous n'en avez trouvé aucune. Ouvrez l'application Google Drive sur l'ordinateur serveur, vérifiez qu'elle est connectée au compte de l'agence et que le dossier des sauvegardes y est ajouté, puis vérifiez à nouveau.",
+      "late": "Deux semaines sans vérifier que les sauvegardes arrivent dans Google Drive. Cela prend une minute.",
+      "open": "Ouvrir l'écran des sauvegardes"
+    },
+    "locked": "Verrouillée",
+    "unlocked": "Non verrouillée",
+    "code": {
+      "title": "Un seul code pour verrouiller les sauvegardes",
+      "intro": "Un seul code de 30 chiffres verrouille chaque sauvegarde qui sort du serveur (Google Drive et USB) : celui qui la trouve ne peut pas la lire. Le programme l'utilise tout seul chaque jour ; vous n'en avez besoin que pour remettre les données sur un nouvel ordinateur.",
+      "warning": "Important : si toutes les feuilles sont perdues et que le serveur tombe en panne en même temps, personne ne peut ouvrir les sauvegardes.",
+      "none": "Les sauvegardes ne sont pas verrouillées : celui qui accède au compte Google ou trouve la clé USB peut lire les données des clients.",
+      "pending": "Les sauvegardes ne sont pas encore verrouillées : imprimez la feuille, puis saisissez ses 5 derniers chiffres.",
+      "active": "Les sauvegardes sont verrouillées depuis le {{time}}.",
+      "locking": "Anciennes sauvegardes pas encore verrouillées : {{n}}. Le serveur les verrouille tout seul, une par une.",
+      "lost": "Le code n'est plus sur ce serveur : les nouvelles sauvegardes ne sont pas verrouillées. Saisissez le code de la feuille.",
+      "password": "Votre mot de passe",
+      "create": "Créer le code",
+      "showAgain": "Afficher le code pour imprimer la feuille",
+      "print": "Imprimer la feuille",
+      "printHint": "Imprimez deux feuilles et rangez-les dans deux endroits éloignés du serveur. Ne les photographiez pas et ne les envoyez pas.",
+      "last": "Les 5 derniers chiffres de la feuille imprimée",
+      "confirm": "J'ai la feuille : verrouiller les sauvegardes",
+      "hide": "Masquer le code",
+      "typed": "Le code écrit sur la feuille",
+      "use": "Utiliser ce code",
+      "lostPaper": "Feuille perdue : créer un nouveau code",
+      "lostPaperHint": "Les sauvegardes verrouillées avec l'ancien code ne s'ouvrent qu'avec lui.",
+      "sheetTitle": "Code des sauvegardes",
+      "sheetUse": "Ce code est demandé pour remettre les données de l'agence sur un nouvel ordinateur à partir d'une sauvegarde (voir le Guide d'urgence). Un seul code pour toutes les sauvegardes, anciennes et nouvelles.",
+      "sheetKeep": "Gardez cette feuille en lieu sûr, loin du serveur. Celui qui a cette feuille et une sauvegarde peut lire toutes les données de l'agence.",
+      "sheetDate": "Imprimée le {{time}}"
+    },
+    "space": {
+      "drive": "Espace Google : les sauvegardes occupent {{used}} Go sur {{quota}}.",
+      "disk": "Disque du serveur : {{free}} Go libres.",
+      "driveLow": "Les sauvegardes occupent plus de 80 % de l'espace Google. Augmentez l'espace du compte Google ou supprimez d'anciennes sauvegardes manuelles, avant que l'envoi s'arrête.",
+      "diskLow": "Le disque du serveur est presque plein (moins de 5 Go libres). Libérez de la place avant que les sauvegardes s'arrêtent.",
+      "quota": "Espace du compte Google (Go)",
+      "quotaHint": "15 pour le compte gratuit."
+    },
+    "test": {
+      "ok": "Dernier essai de restauration : {{time}}, réussi.",
+      "failed": "L'essai de restauration de {{file}} a échoué le {{time}} ({{error}}). Il sera refait demain. Faites une sauvegarde manuelle maintenant.",
+      "none": "Aucun essai de restauration pour l'instant. Le serveur en fait un tout seul chaque semaine, à part des données de l'agence."
     }
   },
   "historical": {

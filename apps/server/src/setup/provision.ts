@@ -5,6 +5,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrate } from "@alyassir/db";
+import { writeBackupCode } from "../backups/code-store";
 import { SetupLog } from "./log";
 import { isPortFree } from "./ports";
 import {
@@ -25,6 +26,7 @@ import {
   localUrl,
   logPostgresDiagnostics,
   logServiceTail,
+  openRestoreFile,
   paths,
   pgReady,
   readBootstrap,
@@ -94,6 +96,9 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
   const createdDirs: string[] = [];
   let fingerprint = "";
   let recoveryCode = "";
+  /** Restore as server: the file PostgreSQL reads, and the code of the backups when it was locked. */
+  let dump = "";
+  let backupCode: string | null = null;
 
   const steps: Step[] = [
     {
@@ -103,7 +108,13 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
         // Read (and delete) the manager's password file first, whatever happens next.
         bootstrap = readBootstrap(o.bootstrapFile, log, { restore: !!o.restoreFile });
         if (bootstrap.managerPassword) log.addSecret(bootstrap.managerPassword);
-        if (o.restoreFile) await checkRestoreFile(log, o.restoreFile, p.pgBin);
+        if (bootstrap.backupCode) log.addSecret(bootstrap.backupCode);
+        if (o.restoreFile) {
+          const opened = await openRestoreFile(log, o.restoreFile, bootstrap.backupCode, p.restoreWorkDir);
+          dump = opened.file;
+          backupCode = opened.code;
+          await checkRestoreFile(log, dump, p.pgBin);
+        }
         if (process.platform !== "win32") throw new SetupError("E_NOT_WINDOWS", "Setup runs on Windows only");
         for (const f of [join(p.pgBin, "initdb.exe"), join(p.pgBin, "pg_ctl.exe"), p.nodeExe, p.mainJs, p.winswSource]) {
           if (!existsSync(f)) throw new SetupError("E_FILES_MISSING", `Missing installed file ${f}`);
@@ -138,6 +149,11 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
       name: "secrets",
       code: "E_SECRETS",
       run: () => {
+        // The restored server keeps the code of the manager's paper.
+        if (backupCode) {
+          const now = new Date().toISOString();
+          writeBackupCode(p.backupKeyFile, { code: backupCode, createdAt: now, activeSince: now });
+        }
         writeSecrets(log, p.secretsFile, {
           pgSuperuser: "postgres",
           pgSuperPassword,
@@ -220,7 +236,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
       run: () => {
         // Restore as server: the agency's data comes back from the backup (users and passwords included).
         if (!o.restoreFile) return;
-        run(log, join(p.pgBin, "pg_restore.exe"), ["-h", "127.0.0.1", "-p", String(PG_PORT), "-U", "postgres", "-d", DB_NAME, "--exit-on-error", o.restoreFile], {
+        run(log, join(p.pgBin, "pg_restore.exe"), ["-h", "127.0.0.1", "-p", String(PG_PORT), "-U", "postgres", "-d", DB_NAME, "--exit-on-error", dump], {
           code: "E_RESTORE",
           env: { ...process.env, PGPASSWORD: pgSuperPassword },
           timeoutMs: 1_800_000,
@@ -337,6 +353,8 @@ try {
   ];
 
   const outcome = await runSteps(steps, log, o.simulateFailureAt);
+  // The opened backup never stays on the disk.
+  rmSync(p.restoreWorkDir, { recursive: true, force: true });
   const result: SetupResult = outcome.ok
     ? { ok: true, port: o.port, urls: lanUrls(o.port), localUrl: localUrl(o.port), fingerprint, dataDir: o.dataDir, ...(recoveryCode ? { recoveryCode } : {}) }
     : { ok: false, errorCode: outcome.errorCode, failedStep: outcome.failedStep, message: outcome.message };

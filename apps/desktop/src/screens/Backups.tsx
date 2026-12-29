@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { BackupFileDto, BackupSettings, BackupsDto, DriveStateDto } from "@alyassir/shared";
+import type { BackupFileDto, BackupSettings, BackupSpaceDto, BackupsDto, DriveStateDto, RestoreTestDto } from "@alyassir/shared";
 import {
   Alert,
   Badge,
@@ -28,7 +28,9 @@ import {
 } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader } from "../components/common";
-import { UsbCopyPanel, useUsb } from "../components/backups";
+import { BackupCodeCard } from "../components/backup-code";
+import { UsbCopyPanel, UsbKeyPanel, useUsb } from "../components/backups";
+import { formatDay } from "../components/insurance";
 import { ErrorMessage, fieldsOf, useFieldError } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { api, useSession } from "../lib/session";
@@ -38,6 +40,8 @@ const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 function megabytes(bytes: number): string {
   return (bytes / 1_000_000).toFixed(1);
 }
+
+const gigabytes = (bytes: number): string => (bytes / 1_000_000_000).toFixed(1);
 
 function FolderDialog({ current, onClose }: { current: string; onClose: () => void }) {
   const { t } = useTranslation();
@@ -112,6 +116,9 @@ function SettingsCard({ settings }: { settings: BackupSettings }) {
           </Field>
           <Field id="usbTime" label={t("backups.usbTime")} error={fieldError(fields.usbTime)}>
             <Input id="usbTime" type="time" value={form.usbTime} onChange={(e) => setForm({ ...form, usbTime: e.target.value })} />
+          </Field>
+          <Field id="driveQuota" label={t("backups.space.quota")} hint={t("backups.space.quotaHint")} error={fieldError(fields.driveQuotaGb)}>
+            <Input id="driveQuota" type="number" min={1} dir="ltr" value={form.driveQuotaGb || ""} onChange={(e) => setForm({ ...form, driveQuotaGb: Number(e.target.value) })} />
           </Field>
         </div>
         {save.isSuccess && <Alert variant="success">{t("common.saved")}</Alert>}
@@ -189,37 +196,84 @@ function DeleteDialog({ file, onClose }: { file: BackupFileDto; onClose: () => v
   );
 }
 
-/** Backups (SPEC 20): the manager only. Folder, last backup, files, restore, delete, working hours, USB copy. */
-/** Phase 8A: Google Drive on the server computer, and the weekly look at drive.google.com. */
+/**
+ * Google Drive on the server computer, and the weekly look at drive.google.com (Phase 8A): the manager
+ * types the day of the newest backup he sees there, the server says whether it is recent (29/12/2026).
+ */
 export function DriveCheck({ drive }: { drive: DriveStateDto }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const fieldError = useFieldError();
+  const [day, setDay] = useState("");
+  const [again, setAgain] = useState(false);
   const confirm = useMutation({
-    mutationFn: () => api<DriveStateDto>("POST", "/api/backups/drive-checked", {}),
+    mutationFn: (seen: string | null) => api<DriveStateDto>("POST", "/api/backups/drive-checked", { day: seen }),
     onSuccess: () => {
+      setDay("");
+      setAgain(false);
       void client.invalidateQueries({ queryKey: ["backups"] });
       void client.invalidateQueries({ queryKey: ["reminders"] });
       void client.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
+  const fields = fieldsOf(confirm.error ? asClientError(confirm.error) : null);
+  const ask = drive.confirmDue || drive.late || drive.seenOk === false || again;
   return (
     <div className="grid gap-3" data-testid="drive-check">
       {drive.running === false && <Alert variant="error">{t("backups.drive.notRunning")}</Alert>}
-      {drive.confirmDue ? (
+      {drive.seenOk === false && <Alert variant="error">{drive.seenDay ? t("backups.drive.old", { day: formatDay(drive.seenDay) }) : t("backups.drive.missing")}</Alert>}
+      {drive.seenOk && drive.seenDay && !ask && <Alert variant="success">{t("backups.drive.good", { day: formatDay(drive.seenDay) })}</Alert>}
+      {ask ? (
         <Alert variant="warning">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <form
+            className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirm.mutate(day);
+            }}
+          >
             <span>{t("backups.drive.weekly")}</span>
-            <Button size="sm" onClick={() => confirm.mutate()} disabled={confirm.isPending}>{t("backups.drive.checked")}</Button>
-          </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <Field id="driveDay" label={t("backups.drive.day")} error={fieldError(fields.day)}>
+                <Input id="driveDay" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+              </Field>
+              <Button type="submit" size="sm" disabled={confirm.isPending || !day}>{t("backups.drive.checked")}</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => confirm.mutate(null)} disabled={confirm.isPending}>{t("backups.drive.notFound")}</Button>
+            </div>
+          </form>
         </Alert>
       ) : (
-        drive.confirmedAt && <p className="text-sm text-muted-foreground">{t("backups.drive.lastChecked", { time: formatDateTime(drive.confirmedAt) })}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {drive.confirmedAt && <p className="text-sm text-muted-foreground">{t("backups.drive.lastChecked", { time: formatDateTime(drive.confirmedAt) })}</p>}
+          <Button size="sm" variant="ghost" onClick={() => setAgain(true)}>{t("backups.drive.again")}</Button>
+        </div>
       )}
-      {confirm.error && <ErrorMessage error={asClientError(confirm.error)} />}
+      {confirm.error && !fields.day && <ErrorMessage error={asClientError(confirm.error)} />}
     </div>
   );
 }
 
+/** What the server checks by itself (29/12/2026): the space left, and the weekly test restore. */
+function OwnChecks({ space, test }: { space: BackupSpaceDto | null; test: RestoreTestDto | null }) {
+  const { t } = useTranslation();
+  return (
+    <div className="grid gap-2 text-sm" data-testid="backup-checks">
+      {space && (
+        <p>
+          {t("backups.space.drive", { used: gigabytes(space.usedBytes), quota: gigabytes(space.quotaBytes) })}
+          {space.freeBytes !== null && ` ${t("backups.space.disk", { free: gigabytes(space.freeBytes) })}`}
+        </p>
+      )}
+      {space?.driveLow && <Alert variant="error">{t("backups.space.driveLow")}</Alert>}
+      {space?.diskLow && <Alert variant="error">{t("backups.space.diskLow")}</Alert>}
+      {!test && <p>{t("backups.test.none")}</p>}
+      {test?.ok && <p>{t("backups.test.ok", { time: formatDateTime(test.at) })}</p>}
+      {test && !test.ok && <Alert variant="error">{t("backups.test.failed", { time: formatDateTime(test.at), file: test.file ?? "", error: test.error ?? "" })}</Alert>}
+    </div>
+  );
+}
+
+/** Backups (SPEC 20): the manager only. Folder, own checks, code, files, restore, delete, USB copy, working hours. */
 export function Backups() {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -259,10 +313,13 @@ export function Backups() {
               <DriveCheck drive={data.drive} />
               <p className="text-sm" data-testid="backup-last">{data.lastOkAt ? t("backups.lastOk", { time: formatDateTime(data.lastOkAt) }) : t("backups.never")}</p>
               {data.lastError && <Alert variant="warning">{t("backups.lastError", { error: data.lastError })}</Alert>}
+              <OwnChecks space={data.space} test={data.restoreTest} />
               {(take.isPending || data.running) && <Alert>{t("backups.running")}</Alert>}
               {take.error && <ErrorMessage error={asClientError(take.error)} />}
             </CardContent>
           </Card>
+
+          <BackupCodeCard code={data.code} />
 
           <Card>
             <CardHeader>
@@ -290,7 +347,12 @@ export function Backups() {
                         <Td>{t(`backups.kinds.${f.kind}`)}</Td>
                         <Td>{t("backups.size", { mb: megabytes(f.sizeBytes) })}</Td>
                         <Td>{t(`backups.places.${f.place}`)}</Td>
-                        <Td>{f.checked ? <Badge variant="success">{t("backups.check.ok")}</Badge> : <Badge variant="outline">{t("backups.check.none")}</Badge>}</Td>
+                        <Td>
+                          <div className="flex flex-wrap gap-1">
+                            {f.checked ? <Badge variant="success">{t("backups.check.ok")}</Badge> : <Badge variant="outline">{t("backups.check.none")}</Badge>}
+                            {f.locked ? <Badge variant="success">{t("backups.locked")}</Badge> : f.place === "drive" && <Badge variant="outline">{t("backups.unlocked")}</Badge>}
+                          </div>
+                        </Td>
                         <Td>
                           <div className="flex gap-1">
                             <Button size="sm" variant="outline" onClick={() => setRestoring(f)}>{t("backups.restore")}</Button>
@@ -311,7 +373,8 @@ export function Backups() {
                 <CardTitle>{t("backups.usb.open")}</CardTitle>
                 <CardDescription>{t("backups.settingsHint")}</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="grid gap-5">
+                <UsbKeyPanel state={usb} />
                 <UsbCopyPanel state={usb} />
               </CardContent>
             </Card>

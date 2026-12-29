@@ -1,14 +1,16 @@
 /** Pieces shared by first installation (provision) and update (upgrade). */
 import { X509Certificate, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { TLSSocket } from "node:tls";
 import { Client } from "pg";
 import { APP_ROLE, readMigrations } from "@alyassir/db";
+import { normalizeBackupCode } from "@alyassir/domain";
 import { PASSWORD_MIN_LENGTH, USERNAME_PATTERN, type Language } from "@alyassir/shared";
 import { hashPassword, newRecoveryCode } from "../auth/passwords";
+import { LockedFileError, isLockedFile, unlockFile } from "../backups/lock";
 import { sha256File } from "../backups/pg";
 import type { SetupLog } from "./log";
 import { SetupError } from "./steps";
@@ -72,6 +74,8 @@ export interface Bootstrap {
   managerPassword: string;
   language: Language;
   backupDir: string;
+  /** Restore as server: the code of a locked backup, as typed from the paper (29/12/2026). */
+  backupCode?: string;
 }
 
 export function paths(appDir: string, dataDir: string) {
@@ -89,6 +93,10 @@ export function paths(appDir: string, dataDir: string) {
     pfxPath: join(dataDir, "certs", "server.pfx"),
     cerPath: join(dataDir, "certs", "server.cer"),
     secretsFile: join(dataDir, "secrets", "secrets.json"),
+    /** The code that locks the backups: the server reads it next to its secrets (config.ts). */
+    backupKeyFile: join(dataDir, "secrets", "backup-key.json"),
+    /** Restore as server: the opened backup, for the time of the setup only. */
+    restoreWorkDir: join(dataDir, "restore-work"),
     winswExe: join(dataDir, "service", `${API_SERVICE}.exe`),
     winswXml: join(dataDir, "service", `${API_SERVICE}.xml`),
   };
@@ -138,6 +146,7 @@ export function readBootstrap(file: string, log?: SetupLog, o: { restore?: boole
     managerPassword: values.get("managerPassword") ?? "",
     language: values.get("language") === "fr" ? "fr" : "ar",
     backupDir: (values.get("backupDir") ?? "").trim(),
+    ...(o.restore && values.get("backupCode")?.trim() ? { backupCode: values.get("backupCode")?.trim() } : {}),
   };
   // Code points, for support: shows at once if a non-Unicode step damaged the Arabic text.
   log?.info(`Agency name code points: ${[...b.agencyName].map((c) => c.codePointAt(0)?.toString(16)).join(" ")}`);
@@ -456,6 +465,36 @@ export async function checkRestoreFile(log: SetupLog, file: string, pgBin: strin
   if (versions.length === 0) throw new SetupError("E_RESTORE_CORRUPT", "No database steps found in the backup");
   if (versions.some((v) => !known.has(v))) throw new SetupError("E_RESTORE_NEWER", "The backup comes from a newer version of Alyassir");
   log.info(`Backup to restore: ${file} (database steps ${versions.join(", ")})`);
+}
+
+/**
+ * Restore as server from a locked backup (29/12/2026): opens it with the typed code into `workDir`
+ * (administrators only; the caller removes it) and returns the readable file and the code.
+ */
+export async function openRestoreFile(log: SetupLog, file: string, typed: string | undefined, workDir: string): Promise<{ file: string; code: string | null }> {
+  if (!existsSync(file) || !statSync(file).isFile()) throw new SetupError("E_RESTORE_FILE", `Backup file not found: ${file}`);
+  if (!(await isLockedFile(file))) {
+    // A locked backup always starts with its mark: without it, this one is cut or changed.
+    if (file.toLowerCase().endsWith(".enc")) throw new SetupError("E_RESTORE_CORRUPT", "The locked backup is damaged");
+    return { file, code: null };
+  }
+  const code = normalizeBackupCode(typed ?? "");
+  if (!code) throw new SetupError("E_RESTORE_CODE", "The code of the backups is missing or mistyped");
+  log.addSecret(code);
+  rmSync(workDir, { recursive: true, force: true });
+  mkdirSync(workDir, { recursive: true });
+  if (process.platform === "win32") restrictAcl(log, workDir);
+  const plain = join(workDir, "backup.dump");
+  try {
+    await unlockFile(file, plain, code);
+  } catch (error) {
+    if (!(error instanceof LockedFileError)) throw error;
+    throw error.reason === "code"
+      ? new SetupError("E_RESTORE_CODE", "The backup is locked with another code")
+      : new SetupError("E_RESTORE_CORRUPT", "The locked backup is damaged");
+  }
+  log.info("Locked backup opened with the code");
+  return { file: plain, code };
 }
 
 /** After restoring as server: the backup folder of this computer, and a line in the audit log. */

@@ -15,7 +15,9 @@ Copy-Item "$repo\apps\desktop\src-tauri\target\release\alyassir-desktop.exe" "$s
 # Server: production dependencies only, plus the Node runtime
 Push-Location $repo
 # Flat node_modules (no links), so Inno Setup copies a plain folder tree.
-pnpm --filter "@alyassir/server" --config.node-linker=hoisted deploy --prod --legacy "$stage\server"
+# From pnpm-lock.yaml: exactly the versions the tests ran with. (The old "--legacy" way took the newest
+# versions of the moment; on 29/12/2026 one published a minute before could not be downloaded.)
+pnpm --filter "@alyassir/server" --config.node-linker=hoisted --config.inject-workspace-packages=true deploy --prod "$stage\server"
 if ($LASTEXITCODE -ne 0) { throw "pnpm deploy failed" }
 Pop-Location
 Copy-Item "$vendor\node.exe" "$stage\server\node.exe"

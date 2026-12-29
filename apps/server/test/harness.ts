@@ -124,6 +124,7 @@ export function testBackupConfig(db: TestDb): NonNullable<ServerConfig["backup"]
     dbName: db.name,
     dbOwner: OWNER_ROLE,
     internalDir: join(root, "internal"),
+    keyFile: join(root, "secrets", "backup-key.json"),
     usbTestDir: join(root, "usb"),
   };
 }

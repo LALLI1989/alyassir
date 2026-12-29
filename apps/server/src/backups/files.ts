@@ -3,12 +3,14 @@
  *   hourly/2026-10-29/alyassir-hourly-2026-10-29-1000.dump
  *   2026-10/alyassir-daily-2026-10-29.dump          (one folder per month, SPEC 20)
  *   manual/alyassir-manual-2026-10-29-103512.dump
- * The server's own folder holds pre-update-*.dump (installer) and safety/ copies taken before a restore.
+ * Locked with the code (29/12/2026), their names end in ".dump.enc".
+ * The server's own folder holds pre-update-*.dump (installer) and safety/ copies taken before a restore:
+ * these never leave the server and stay readable without the code.
  * The screen never sends a path: it sends an id from the list, checked against the list again.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { isExpired, parseBackupFileName } from "@alyassir/domain";
+import { isExpired, isLockedName, parseBackupFileName } from "@alyassir/domain";
 import type { BackupFileDto, BackupKindCode } from "@alyassir/shared";
 import { sha256File } from "./pg";
 
@@ -30,7 +32,7 @@ function walk(dir: string, depth: number, out: string[]): void {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory() && depth > 0) walk(p, depth - 1, out);
-    else if (e.isFile() && e.name.endsWith(".dump")) out.push(p);
+    else if (e.isFile() && (e.name.endsWith(".dump") || isLockedName(e.name))) out.push(p);
   }
 }
 
@@ -59,6 +61,7 @@ export function listBackups(driveDir: string, internalDir: string): BackupFile[]
       at: st.mtime.toISOString(),
       sizeBytes: st.size,
       checked: checked(path),
+      locked: isLockedName(name),
       path,
       day: parsed ? parsed.day : pre ? `${pre[1]}-${pre[2]}-${pre[3]}` : "",
     });

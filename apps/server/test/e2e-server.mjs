@@ -8,7 +8,7 @@ const { createApp } = require("../dist/app.js");
 const { bootstrapData } = require("../dist/setup/common.js");
 const { UsbService } = require("../dist/backups/usb.service.js");
 const { ClockService } = require("../dist/clock/clock.service.js");
-const { mkdtempSync, mkdirSync } = require("node:fs");
+const { mkdtempSync, mkdirSync, utimesSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const http = require("node:http");
@@ -37,12 +37,13 @@ await admin.end();
 
 const ownerUrl = url(OWNER, "owner-test-password");
 await migrate(ownerUrl);
+const driveDir = mkdtempSync(join(tmpdir(), "alyassir-e2e-drive-"));
 const recoveryCode = await bootstrapData(ownerUrl, {
   agencyName: "وكالة الاختبار",
   managerUsername: "manager",
   managerPassword: "manager-pass",
   language: "ar",
-  backupDir: mkdtempSync(join(tmpdir(), "alyassir-e2e-drive-")),
+  backupDir: driveDir,
 });
 
 // Backups with the real PostgreSQL tools (Phase 6B). The schedule does not run by itself here;
@@ -95,6 +96,7 @@ const app = await createApp({
     dbName: DB,
     dbOwner: OWNER,
     internalDir: join(backupRoot, "internal"),
+    keyFile: join(backupRoot, "secrets", "backup-key.json"),
     usbTestDir: join(backupRoot, "usb"),
   },
 });
@@ -105,9 +107,18 @@ http
     // The manager's recovery code "printed" at installation (Phase 8A), for the sign-in screen test.
     if (req.url === "/recovery-code") return void res.writeHead(200).end(recoveryCode);
     // Google Drive watch (Phase 8A): /drive?running=0&due=1 sets what the hourly check would have found.
+    // &old=2026-12-28: an hourly backup of that day is in the folder, and nobody looked for 20 days (29/12/2026).
     if (req.url?.startsWith("/drive?")) {
       const q = new URL(req.url, "http://x").searchParams;
       const owner = new Client({ connectionString: ownerUrl });
+      const old = q.get("old");
+      if (old) {
+        const folder = join(driveDir, "hourly", old);
+        mkdirSync(folder, { recursive: true });
+        const file = join(folder, `alyassir-hourly-${old}-1000.dump`);
+        writeFileSync(file, "x");
+        utimesSync(file, new Date(`${old}T10:00:00Z`), new Date(`${old}T10:00:00Z`));
+      }
       owner
         .connect()
         .then(() =>
@@ -117,6 +128,8 @@ http
             [q.get("running") === "1", q.get("due") === "1"],
           ),
         )
+        .then(() => old && owner.query("UPDATE backup_watch SET since = now() - interval '20 days'"))
+        .then(() => old && owner.query("UPDATE drive_watch SET confirmed_at = NULL, seen_ok = NULL"))
         .finally(() => owner.end())
         .then(() => res.writeHead(200).end("ok"), (e) => res.writeHead(500).end(String(e)));
       return;

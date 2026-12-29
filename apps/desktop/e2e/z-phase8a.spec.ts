@@ -1,7 +1,7 @@
 /**
  * Phase 8A in a real browser (runs last, same test database): the manager forgot his password and
  * uses the printed recovery code; a new code from "My account"; Google Drive not running on the
- * server and the weekly "I checked". Takes the screenshots 25-, 26-, 27-.
+ * server and the weekly look at drive.google.com. Takes the screenshots 25-, 26-, 27-.
  */
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -69,19 +69,32 @@ test("My account: the recovery code exists; a new one needs the password", async
   await page.screenshot({ path: `${OUT}26-recovery-code.png`, fullPage: true });
 });
 
-test("Google Drive not running on the server; the weekly check, then I checked", async ({ page, request }) => {
-  expect((await request.get(`${CONTROL}/drive?running=0&due=1`)).ok()).toBe(true);
+test("Google Drive not running on the server; the weekly look: old, then recent", async ({ page, request }) => {
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const shown = (day: string) => day.split("-").reverse().join("/");
+  const newest = daysAgo(1);
+  expect((await request.get(`${CONTROL}/drive?running=0&due=1&old=${newest}`)).ok()).toBe(true);
   await signIn(page);
+  // Two weeks without looking: a red bar on every page of the manager.
+  await expect(page.getByTestId("backup-banner")).toContainText(ar.backups.drive.late);
   await expect(page.getByTestId("dash-backup")).toContainText(ar.dashboard.driveNotRunning);
   await page.getByRole("button", { name: ar.shell.reminders }).click();
   await expect(page.getByTestId("reminders-drive_check")).toContainText(ar.followup.reminderKinds.drive_check);
-  await page.getByRole("button", { name: ar.shell.backups }).click();
+  await page.getByTestId("backup-banner").getByRole("button", { name: ar.backups.drive.open }).click();
   const drive = page.getByTestId("drive-check");
   await expect(drive).toContainText(ar.backups.drive.notRunning);
   await expect(drive).toContainText(ar.backups.drive.weekly);
+  await drive.getByRole("button", { name: ar.backups.drive.notFound }).click();
+  await expect(drive).toContainText(ar.backups.drive.missing);
+  await drive.getByLabel(ar.backups.drive.day).fill(daysAgo(6));
+  await drive.getByRole("button", { name: ar.backups.drive.checked, exact: true }).click();
+  await expect(drive).toContainText(ar.backups.drive.old.replace("{{day}}", shown(daysAgo(6))));
   await page.screenshot({ path: `${OUT}27-drive.png`, fullPage: true });
-  await drive.getByRole("button", { name: ar.backups.drive.checked }).click();
+  await drive.getByLabel(ar.backups.drive.day).fill(newest);
+  await drive.getByRole("button", { name: ar.backups.drive.checked, exact: true }).click();
+  await expect(drive).toContainText(ar.backups.drive.good.replace("{{day}}", shown(newest)));
   await expect(drive).toContainText(ar.backups.drive.lastChecked.split("{{")[0] as string);
+  await expect(page.getByTestId("backup-banner")).toHaveCount(0);
   await page.getByRole("button", { name: ar.shell.reminders }).click();
   await expect(page.getByTestId("reminders-drive_check")).toHaveCount(0);
   // French.

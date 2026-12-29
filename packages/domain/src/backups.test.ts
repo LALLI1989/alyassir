@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_WORK_HOURS as WH,
+  addDays,
   atLocal,
   backupFileName,
   dailySlot,
+  DEFAULT_WORK_HOURS as WH,
+  driveLookLate,
   firstFriday,
   hourlySlot,
   isExpired,
+  isLockedName,
   isoWeekday,
   localClock,
   nextWorkingDay,
   parseBackupFileName,
+  restoreTestDue,
+  seenBackupIsRecent,
+  spaceIsLow,
   usbCopiesToRemove,
   usbGateState,
   usbGateTimes,
@@ -72,6 +78,7 @@ describe("monthly USB copy (owner decision 29/10/2026)", () => {
       "alyassir-usb-2026-04-03-130000.dump", "alyassir-usb-2026-05-01-130000.dump", "alyassir-usb-2026-06-05-130000.dump", "alyassir-usb-2026-07-03-130000.dump"];
     expect(usbCopiesToRemove(names)).toEqual(["alyassir-usb-2026-01-02-130000.dump"]);
     expect(usbCopiesToRemove(names.slice(0, 3))).toEqual([]);
+    expect(usbCopiesToRemove(names.map((n) => `${n}.enc`))).toEqual(["alyassir-usb-2026-01-02-130000.dump.enc"]);
   });
 });
 
@@ -90,6 +97,46 @@ describe("keeping times", () => {
     expect(backupFileName("manual", at)).toMatch(/^alyassir-manual-2026-10-29-1005\d\d\.dump$/);
     expect(parseBackupFileName("alyassir-hourly-2026-10-29-1000.dump")).toEqual({ kind: "hourly", day: "2026-10-29" });
     expect(parseBackupFileName("alyassir-daily-2026-10-29.dump")).toEqual({ kind: "daily", day: "2026-10-29" });
+    expect(parseBackupFileName("alyassir-daily-2026-10-29.dump.enc")).toEqual({ kind: "daily", day: "2026-10-29" });
+    expect(parseBackupFileName("alyassir-daily-2026-10-29.dump.enc.part")).toBeNull();
+    expect([isLockedName("alyassir-daily-2026-10-29.dump.enc"), isLockedName("alyassir-daily-2026-10-29.dump")]).toEqual([true, false]);
     expect(parseBackupFileName("notes.txt")).toBeNull();
+  });
+});
+
+describe("backups that look after themselves (owner decision 29/12/2026)", () => {
+  it("a copy every day keeps the last 6 days and the last copy of each of 6 months", () => {
+    const names: string[] = [];
+    for (let day = "2026-01-01"; day <= "2026-08-10"; day = addDays(day, 1)) names.push(`alyassir-usb-${day}-190000.dump.enc`);
+    const removed = new Set(usbCopiesToRemove(names));
+    const kept = names.filter((n) => !removed.has(n)).map((n) => n.slice(13, 23));
+    expect(kept).toEqual(["2026-03-31", "2026-04-30", "2026-05-31", "2026-06-30", "2026-07-31", "2026-08-05", "2026-08-06", "2026-08-07", "2026-08-08", "2026-08-09", "2026-08-10"]);
+  });
+
+  it("what the manager saw in Google Drive: recent, old, or nothing", () => {
+    expect(seenBackupIsRecent("2026-12-29", "2026-12-29")).toBe(true);
+    expect(seenBackupIsRecent("2026-12-28", "2026-12-29")).toBe(false);
+    expect(seenBackupIsRecent(null, "2026-12-29")).toBe(false);
+    expect(seenBackupIsRecent(null, null)).toBe(true);
+    expect(driveLookLate("2026-12-29", "2026-12-16")).toBe(false);
+    expect(driveLookLate("2026-12-29", "2026-12-15")).toBe(true);
+  });
+
+  it("the test restore: once a week, outside working hours, or from Wednesday at any time", () => {
+    // Monday 28/12/2026.
+    expect(restoreTestDue(atLocal("2026-12-28", "10:00"), WH, "2026-12-21", null)).toBe(false);
+    expect(restoreTestDue(atLocal("2026-12-28", "19:05"), WH, "2026-12-21", null)).toBe(true);
+    expect(restoreTestDue(atLocal("2026-12-30", "10:00"), WH, null, null)).toBe(true);
+    expect(restoreTestDue(atLocal("2026-12-30", "10:00"), WH, "2026-12-28", null)).toBe(false);
+    // It failed today: again tomorrow.
+    expect(restoreTestDue(atLocal("2026-12-30", "20:00"), WH, "2026-12-21", "2026-12-30")).toBe(false);
+    expect(restoreTestDue(atLocal("2026-12-31", "08:00"), WH, "2026-12-21", "2026-12-30")).toBe(true);
+  });
+
+  it("warns before the space is full", () => {
+    const gb = 1_000_000_000;
+    expect(spaceIsLow({ usedBytes: 11 * gb, quotaBytes: 15 * gb, freeBytes: 80 * gb })).toEqual({ drive: false, disk: false });
+    expect(spaceIsLow({ usedBytes: 12 * gb, quotaBytes: 15 * gb, freeBytes: 4 * gb })).toEqual({ drive: true, disk: true });
+    expect(spaceIsLow({ usedBytes: 0, quotaBytes: 15 * gb, freeBytes: null })).toEqual({ drive: false, disk: false });
   });
 });

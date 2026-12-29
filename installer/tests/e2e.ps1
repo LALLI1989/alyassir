@@ -489,6 +489,42 @@ try {
   $names = @((Api "GET" "/api/clients?pageSize=100" $null $token).body.items | ForEach-Object { $_.fullName })
   Check (($names -contains "Karim AVANT") -and -not ($names -contains "Samir APRES")) "the data is back as it was at the backup (Karim yes, Samir no)"
 
+  Write-Host "`n=== 6c. One code locks every backup, and the server checks its own work (owner decision 29/12/2026) ==="
+  $code = (Api "POST" "/api/backups/code" @{ password = $ManagerPass } $token).body.code
+  Check ($code -match "^\d{5}(-\d{5}){5}$") "the manager gets a code of 30 digits"
+  Assert-Private "$Data\secrets"
+  Check (Test-Path "$Data\secrets\backup-key.json") "the server keeps it in its protected folder"
+  $on = Api "POST" "/api/backups/code/confirm" @{ last = $code.Substring($code.Length - 5) } $token
+  Check ($on.status -eq 200 -and $on.body.code.state -eq "active") "the backups are locked once the last 5 digits are typed"
+  $taken = Api "POST" "/api/backups" @{} $token 120
+  $locked = @($taken.body.files | Where-Object { $_.kind -eq "manual" -and $_.locked })[0]
+  Check ($taken.status -eq 200 -and $locked -and $locked.name -like "*.dump.enc") "a new backup is locked ($($locked.name))"
+  # The schedule runs every minute: the backups taken before the code are locked too, and none stays readable.
+  Check (Wait-Until { -not (Get-ChildItem $BackupDir -Recurse -Filter *.dump) } 240) "no readable backup stays in the Google Drive folder"
+  Check (Wait-Until { -not (Get-ChildItem $BackupDir -Recurse -Filter *.part) -and -not (Get-ChildItem "$Data\backups\work" -ErrorAction SilentlyContinue) } 120) "nothing half-done or readable is left behind"
+  $list = (Api "GET" "/api/backups" $null $token).body
+  $old = @($list.files | Where-Object { $_.kind -eq "manual" -and $_.name -like "$($manual.name)*" })[0]
+  $restore = Api "POST" "/api/backups/$($old.id)/restore" @{ password = $ManagerPass } $token 300
+  Check ($old.locked -and $restore.status -eq 200) "the old backup, now locked, is restored inside the application without typing anything"
+  $token = (Login "gerant" $ManagerPass).body.accessToken
+  Check ((Api "GET" "/api/backups" $null $token).body.code.state -eq "active") "the code still locks the backups after a restore of older data"
+  Copy-Item "$BackupDir\manual\$($locked.name)" $keep   # alone, like a file downloaded from Google Drive
+  # The weekly test restore starts by itself outside the working days: today becomes a day off.
+  $iso = [int](Get-Date).DayOfWeek; if ($iso -eq 0) { $iso = 7 }
+  $set = $list.settings
+  $dayOff = Api "PUT" "/api/backups/settings" @{ workDays = @((($iso + 2) % 7) + 1); workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = 15 } $token
+  Check ($dayOff.status -eq 200) "the working days are changed"
+  Check (Wait-Until { (Api "GET" "/api/backups" $null $token).body.restoreTest } 240) "the server tests a restore by itself"
+  $test = (Api "GET" "/api/backups" $null $token).body.restoreTest
+  Check ($test.ok -eq $true) "the test restore is good ($($test.file) $($test.error))"
+  Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM pg_database WHERE datname LIKE '%rtest%'").Trim() -eq "0") "the test database is removed"
+  Api "PUT" "/api/backups/settings" @{ workDays = $set.workDays; workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = 15 } $token | Out-Null
+  $logs = (Get-ChildItem "$Data\logs" -File | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+  $plainCode = $code -replace "-", ""
+  Check (-not $logs.Contains($plainCode) -and -not $logs.Contains($code)) "the code is in no log"
+  Check ((Psql "alyassir" $secrets.dbPassword "SELECT count(*) FROM audit_log WHERE coalesce(after::text, '') LIKE '%$plainCode%' OR coalesce(after::text, '') LIKE '%$code%'").Trim() -eq "0") "the code is not in the audit log"
+  Set-Content -Path (Join-Path $keep "code.txt") -Value $code
+
   Write-Host "`n=== 7. A failed update never loses data ==="
   $code = Install @("/SIMULATEFAIL=api-start")
   Check ($code -eq 10) "the update reports failure"
@@ -555,6 +591,41 @@ try {
   Check ($fp -match "^([0-9A-F]{2}:){31}[0-9A-F]{2}$") "a new fingerprint is shown for the other computers"
   $secretsNew = Get-Content "$Data\secrets\secrets.json" | ConvertFrom-Json
   Check ((Psql "alyassir" $secretsNew.dbPassword "SELECT count(*) FROM audit_log WHERE action = 'system.restore_as_server'").Trim() -eq "1") "the restore as server is written in the audit log"
+  Wipe-Everything
+
+  Write-Host "`n=== 13b. Restore as server from a locked backup, with the code of the paper (29/12/2026) ==="
+  $code = (Get-Content (Join-Path $env:RUNNER_TEMP "restore-as-server\code.txt")).Trim()
+  $file = (Get-ChildItem (Join-Path $env:RUNNER_TEMP "restore-as-server\*.dump.enc") | Select-Object -First 1).FullName
+  $before = (Get-FileHash $file).Hash
+  # A well-written code of another agency: 28 zeros and their two check digits.
+  $r = Install @("/MODE=restore", "/PORT=$Port", "/BACKUPFILE=$file", "/BACKUPCODE=$("0" * 28)98", "/BACKUPDIR=$BackupDir")
+  Check ($r -eq 10 -and (IniValue "code") -eq "E_RESTORE_CODE") "another code is refused, with its own message"
+  Wait-FilesRemoved
+  Assert-NothingLeft "wrong code"
+  Check (-not (Test-Path "$Data\restore-work") -and -not (Test-Path "$Data\secrets\backup-key.json")) "wrong code - no readable backup and no code are left"
+  $broken = Join-Path $env:RUNNER_TEMP "broken.dump.enc"
+  $bytes = [System.IO.File]::ReadAllBytes($file)
+  $bytes[[int]($bytes.Length / 2)] = $bytes[[int]($bytes.Length / 2)] -bxor 1
+  [System.IO.File]::WriteAllBytes($broken, $bytes)
+  $r = Install @("/MODE=restore", "/PORT=$Port", "/BACKUPFILE=$broken", "/BACKUPCODE=$code", "/BACKUPDIR=$BackupDir")
+  Check ($r -eq 10 -and (IniValue "code") -eq "E_RESTORE_CORRUPT") "a changed file is refused, with its own message"
+  Wait-FilesRemoved
+  Assert-NothingLeft "changed file"
+  Check (-not (Test-Path "$Data\restore-work")) "changed file - no readable backup is left"
+  $r = Install @("/MODE=restore", "/PORT=$Port", "/BACKUPFILE=$file", "/BACKUPCODE=$code", "/BACKUPDIR=$BackupDir")
+  Check ($r -eq 0) "the installer restores the server from the locked backup with the code"
+  Check ((Get-FileHash $file).Hash -eq $before) "the backup file is not changed"
+  $login = Login "gerant" $ManagerPass
+  Check ($login.status -eq 200) "the manager signs in with his old password"
+  $token = $login.body.accessToken
+  $names = @((Api "GET" "/api/clients?pageSize=100" $null $token).body.items | ForEach-Object { $_.fullName })
+  Check ($names -contains "Karim AVANT") "the agency's data is there (Karim AVANT)"
+  Check ((Api "POST" "/api/backups/code" @{ password = $ManagerPass } $token).body.code -eq $code) "the restored server keeps the same code"
+  $taken = Api "POST" "/api/backups" @{} $token 120
+  Check (@($taken.body.files | Where-Object { $_.kind -eq "manual" })[0].locked -eq $true) "its new backups are locked"
+  Check (-not (Test-Path "$Data\restore-work")) "no readable backup is left"
+  $log = Get-Content "$Data\logs\setup.log" -Raw
+  Check (-not $log.Contains($code) -and -not $log.Contains(($code -replace "-", ""))) "the code is not in the setup log"
   Wipe-Everything
 
   }

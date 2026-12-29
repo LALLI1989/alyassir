@@ -119,8 +119,10 @@
   - **«سجل المطالبات والتسويات والطعون»:** سطر لكل مطالبة، بتاريخ التسوية إن سُوّيت وإلا بتاريخ التصريح، مع المستفيد والتسوية (المرجع والمبلغ والتاريخ) والطعون والملاحظات.
 - «النسخ الاحتياطية»:
   - نسخة **كل ساعة** أثناء الدوام، ونسخة **يومية**، في المجلد الذي يرفعه Google Drive.
-  - **نسخة USB** أول جمعة من الشهر: أدخل المفتاح في حاسوب الخادم واضغط «انسخ الآن إلى USB». إن لم تُنجز حتى يوم العمل التالي يتوقف البرنامج على كل الأجهزة حتى تُنجز أو يتخطاها المدير بسبب.
-  - **كل اثنين:** تأكد في drive.google.com من نسخة اليوم ثم اضغط «تأكدت».
+  - **اقفل النسخ برقم واحد (مرة واحدة):** في «قفل النسخ برقم واحد» اكتب كلمة مرورك ثم «أنشئ الرقم»، ثم «اطبع الورقة». اطبع **ورقتين** واحفظهما في مكانين بعيدين عن الخادم. اكتب آخر 5 أرقام من الورقة ثم «الورقة عندي: اقفل النسخ». البرنامج يستعمل الرقم وحده، ولا تحتاج إليه إلا لإعادة البيانات إلى حاسوب جديد. **إن ضاعت كل الأوراق وتعطل الخادم معًا فلا أحد يفتح النسخ.**
+  - **مفتاح USB يبقى في الخادم (مرة واحدة):** أدخله في حاسوب الخادم، وافتح البرنامج عليه، واضغط «اترك هذا المفتاح دائمًا في الخادم»: يُنسخ إليه وحده كل يوم عمل. دونه تبقى نسخة USB كل أول جمعة من الشهر («انسخ الآن إلى USB»)، وإن لم تُنجز حتى يوم العمل التالي يتوقف البرنامج على كل الأجهزة حتى تُنجز أو يتخطاها المدير بسبب.
+  - **مرة في الأسبوع، دقيقة واحدة:** اقرأ رسالة «تقرير النسخ»، ثم افتح drive.google.com واكتب في البرنامج تاريخ آخر مجلد تراه في `hourly`، واضغط «تحقق»: يقول لك هل النسخ تصل. بعد أسبوعين دون ذلك يظهر شريط أحمر.
+  - الخادم يجرّب وحده مرة في الأسبوع استعادة آخر نسخة، ويراقب مساحة Google والقرص. لا تصلك رسالة أخرى إلا عند مشكلة.
   - الاستعادة وخطة الطوارئ: انظر **دليل الطوارئ**.
 - **الإدخال التاريخي** (قبل العمل الحي):
   - عند أول دخول: «هل لديك بوالص قديمة؟» ← «نعم، أُدخل البيانات القديمة أولًا».
@@ -259,8 +261,10 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   - **« Registre des sinistres, règlements et recours »** : une ligne par sinistre, à la date du règlement s'il est réglé, sinon à celle de la déclaration, avec le bénéficiaire, le règlement (référence, montant, date), les recours et les observations.
 - « Sauvegardes » :
   - une sauvegarde **chaque heure** pendant les horaires et une **quotidienne**, dans le dossier envoyé par Google Drive ;
-  - **copie USB** le premier vendredi du mois : branchez la clé sur le serveur et cliquez « Copier sur la clé USB ». Si elle n'est pas faite au jour ouvré suivant, le programme s'arrête sur tous les postes jusqu'à la copie, ou jusqu'à ce que le gérant la passe avec un motif ;
-  - **chaque lundi** : vérifiez la sauvegarde du jour sur drive.google.com puis cliquez « J'ai vérifié » ;
+  - **verrouillez les sauvegardes avec un seul code (une seule fois)** : dans « Un seul code pour verrouiller les sauvegardes », saisissez votre mot de passe puis « Créer le code », puis « Imprimer la feuille ». Imprimez **deux feuilles** et rangez-les dans deux endroits éloignés du serveur. Saisissez les 5 derniers chiffres de la feuille puis « J'ai la feuille : verrouiller les sauvegardes ». Le programme utilise le code tout seul ; vous n'en avez besoin que pour remettre les données sur un nouvel ordinateur. **Si toutes les feuilles sont perdues et que le serveur tombe en panne en même temps, personne ne peut ouvrir les sauvegardes** ;
+  - **clé USB qui reste sur le serveur (une seule fois)** : branchez-la sur l'ordinateur serveur, ouvrez-y le programme et cliquez « Laisser cette clé toujours sur le serveur » : la copie s'y fait toute seule chaque jour de travail. Sans elle, la copie USB reste à faire le premier vendredi du mois (« Copier sur la clé USB ») ; si elle n'est pas faite au jour ouvré suivant, le programme s'arrête sur tous les postes jusqu'à la copie, ou jusqu'à ce que le gérant la passe avec un motif ;
+  - **une fois par semaine, une minute** : lisez le message « Rapport des sauvegardes », puis ouvrez drive.google.com et saisissez dans le programme la date du dernier dossier que vous voyez dans `hourly`, puis « Vérifier » : il vous dit si les sauvegardes arrivent. Après deux semaines sans le faire, une barre rouge s'affiche ;
+  - le serveur essaie tout seul chaque semaine de restaurer la dernière sauvegarde, et surveille l'espace Google et le disque. Vous ne recevez d'autre message qu'en cas de problème ;
   - restauration et plan d'urgence : voir le **Guide d'urgence**.
 - **Saisie de l'historique** (avant le travail réel) :
   - à la première connexion : « Avez-vous d'anciennes polices ? » ← « Oui, je saisis d'abord l'historique » ;

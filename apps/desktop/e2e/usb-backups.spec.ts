@@ -1,7 +1,7 @@
 /**
  * Phase 6B in a real browser (runs last, same test database): the backups screen (a real backup,
- * the folder, the working hours), a real restore, and the monthly USB copy that blocks the
- * application until it is done. Takes the screenshots 19-, 20-, 21-.
+ * the folder, the working hours), a real restore, the code that locks the backups (29/12/2026), and the
+ * monthly USB copy that blocks the application until it is done. Takes the screenshots 19-, 20-, 21-, 50-, 51-.
  */
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -82,4 +82,73 @@ test("the monthly USB copy: overdue, the application stops; the copy at the serv
   await expect(block).toBeHidden({ timeout: 60_000 });
   await page.getByRole("button", { name: ar.modules.clients, exact: true }).click();
   await expect(page.getByLabel(ar.common.search)).toBeVisible();
+});
+
+test("one code locks the backups: made, printed, its last digits typed; then printed again", async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByTestId("dash-backup")).toContainText(ar.dashboard.backupUnlocked);
+  await page.getByRole("button", { name: ar.shell.backups }).click();
+  const card = page.getByTestId("backup-code");
+  await expect(card).toContainText(ar.backups.code.none);
+  await card.getByLabel(ar.backups.code.password).fill("wrong-pass");
+  await card.getByRole("button", { name: ar.backups.code.create }).click();
+  await expect(card).toContainText(ar.errors.api.WRONG_PASSWORD);
+  await card.getByLabel(ar.backups.code.password).fill("manager-pass");
+  await card.getByRole("button", { name: ar.backups.code.create }).click();
+  const value = card.getByTestId("backup-code-value");
+  await expect(value).toHaveText(/^\d{5}(-\d{5}){5}$/);
+  const code = ((await value.textContent()) ?? "").trim();
+  await expect(card).toContainText(ar.backups.code.pending);
+
+  // The printed page: the code, what it is for, and nothing else of the screen.
+  await page.emulateMedia({ media: "print" });
+  const sheet = page.locator(".print-root");
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText(code);
+  await expect(sheet).toContainText(ar.backups.code.warning);
+  await expect(card).toBeHidden();
+  await page.screenshot({ path: `${OUT}50-code-sheet.png` });
+  await page.emulateMedia({ media: "screen" });
+
+  const last = code.slice(-5);
+  await card.getByLabel(ar.backups.code.last).fill(last === "00000" ? "11111" : "00000");
+  await card.getByRole("button", { name: ar.backups.code.confirm }).click();
+  await expect(card).toContainText(ar.errors.api.BACKUP_CODE_WRONG);
+  await card.getByLabel(ar.backups.code.last).fill(last);
+  await card.getByRole("button", { name: ar.backups.code.confirm }).click();
+  await expect(card).toContainText(ar.backups.code.active.split("{{")[0] as string);
+  await expect(value).toHaveCount(0);
+
+  // A backup taken now is locked, and is restored by the program without asking for the code.
+  await page.getByRole("button", { name: ar.backups.takeNow }).click();
+  const row = page.getByTestId("backup-files").getByRole("row").filter({ hasText: ar.backups.kinds.manual }).first();
+  await expect(row.getByText(ar.backups.locked, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await card.getByLabel(ar.backups.code.password).fill("manager-pass");
+  await card.getByRole("button", { name: ar.backups.code.showAgain }).click();
+  await expect(value).toHaveText(code);
+  await card.getByRole("button", { name: ar.backups.code.hide }).click();
+  await expect(value).toHaveCount(0);
+  await page.screenshot({ path: `${OUT}51-backups-locked.png`, fullPage: true });
+  await row.getByRole("button", { name: ar.backups.restore }).click();
+  const dialog = page.getByTestId("restore-dialog");
+  await dialog.getByLabel(ar.backups.restorePassword).fill("manager-pass");
+  await dialog.getByRole("button", { name: ar.backups.restoreConfirm }).click();
+  await expect(page.getByText(/alyassir-safety-/).or(page.getByLabel(ar.login.username)).first()).toBeVisible({ timeout: 60_000 });
+  await signIn(page);
+  await expect(page.getByTestId("dash-backup")).not.toContainText(ar.dashboard.backupUnlocked);
+});
+
+test("the USB key that stays on the server is chosen once", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: ar.shell.backups }).click();
+  const key = page.getByTestId("usb-key");
+  await key.getByRole("button", { name: ar.backups.usb.choose }).click();
+  await expect(key).toContainText(ar.backups.usb.auto.replace("{{label}}", "test TEST"));
+  // The page stays as it was, in French too.
+  await page.getByRole("button", { name: ar.app.switchLanguage }).click();
+  await expect(key).toContainText(fr.backups.usb.auto.replace("{{label}}", "test TEST"));
+  await expect(page.getByTestId("backup-code")).toContainText(fr.backups.code.active.split("{{")[0] as string);
+  await page.getByRole("button", { name: fr.app.switchLanguage }).click();
+  await key.getByRole("button", { name: ar.backups.usb.forget }).click();
+  await expect(key.getByRole("button", { name: ar.backups.usb.choose })).toBeVisible();
 });

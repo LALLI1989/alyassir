@@ -31,6 +31,18 @@ function Tile({ value, label, hint, onClick, testId, ...open }: { value: ReactNo
   );
 }
 
+type Backup = NonNullable<DashboardDto["backup"]>;
+const backupIsLate = (b: Backup) => b.late || b.drive.running === false || b.restoreTest?.ok === false || b.space?.driveLow || b.space?.diskLow;
+
+/** The first thing to know about the backups (a text of "dashboard"), the most urgent first. */
+function backupHint(b: Backup): string | null {
+  if (b.drive.running === false) return "driveNotRunning";
+  if (b.late) return "backupLate";
+  if (b.restoreTest?.ok === false) return "backupTest";
+  if (b.space?.driveLow || b.space?.diskLow) return "backupSpace";
+  return b.code === "active" ? null : "backupUnlocked";
+}
+
 const axisTick = { fill: "var(--muted-foreground)", fontSize: 11 };
 const tooltipStyle = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, color: "var(--foreground)" };
 
@@ -89,9 +101,9 @@ export function Home({ onOpen }: { onOpen: (page: Page) => void }) {
         {dash?.openClaims !== null && dash?.openClaims !== undefined && <Tile value={dash.openClaims} label={t("dashboard.openClaims")} onClick={() => onOpen({ kind: "claims" })} {...openAttr({ kind: "claims" })} />}
         {dash?.backup?.enabled && (
           <Tile
-            value={<span className={dash.backup.late || dash.backup.drive.running === false ? "text-destructive" : undefined}>{dash.backup.lastOkAt ? formatDateTime(dash.backup.lastOkAt) : t("dashboard.backupNever")}</span>}
+            value={<span className={backupIsLate(dash.backup) ? "text-destructive" : undefined}>{dash.backup.lastOkAt ? formatDateTime(dash.backup.lastOkAt) : t("dashboard.backupNever")}</span>}
             label={t("dashboard.backup")}
-            hint={dash.backup.drive.running === false ? t("dashboard.driveNotRunning") : dash.backup.late ? t("dashboard.backupLate") : undefined}
+            hint={backupHint(dash.backup) ? t(`dashboard.${backupHint(dash.backup)}`) : undefined}
             onClick={() => onOpen({ kind: "backups" })} {...openAttr({ kind: "backups" })}
             testId="dash-backup"
           />

@@ -111,9 +111,14 @@ const serverGets = (rights: Grant["rights"]): Grant[] => [{ sid: SERVER_SID, rig
 /**
  * The folders of the server, closed to the ordinary users of Windows. The server reads its certificate and its
  * service file, writes its secrets (the code of the backups), its backups and its logs. The database files
- * belong to the database service alone.
+ * belong to the database service alone. Windows knows the server's account only once its service is installed:
+ * before that, the folders are only closed.
  */
-export function protectFolders(log: SetupLog, p: ReturnType<typeof paths>): void {
+export function protectFolders(log: SetupLog, p: ReturnType<typeof paths>, serviceInstalled = true): void {
+  if (!serviceInstalled) {
+    for (const dir of [p.secretDir, p.backupDir, p.certDir, p.serviceDir]) restrictAcl(log, dir);
+    return;
+  }
   restrictAcl(log, p.secretDir, serverGets("M"));
   restrictAcl(log, p.backupDir, serverGets("M"));
   restrictAcl(log, p.certDir, serverGets("RX"));
@@ -161,9 +166,9 @@ export function readSecrets(file: string): Secrets {
   return JSON.parse(readFileSync(file, "utf8")) as Secrets;
 }
 
-export function writeSecrets(log: SetupLog, file: string, secrets: Secrets, secretDir: string): void {
+/** Into a folder already closed by protectFolders. */
+export function writeSecrets(file: string, secrets: Secrets): void {
   writeFileSync(file, JSON.stringify(secrets, null, 2));
-  restrictAcl(log, secretDir, serverGets("M"));
 }
 
 /**

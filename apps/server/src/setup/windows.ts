@@ -21,7 +21,7 @@ export interface Grant {
 /**
  * Windows gives every service an account of its own ("NT SERVICE", then the service's name): no password,
  * the rights of an ordinary user, and what it is granted by name. Its SID comes from the service's name
- * alone, so folders can be prepared before the service exists.
+ * alone, but icacls accepts it only once the service is installed.
  */
 export function serviceSid(service: string): string {
   const hash = createHash("sha1").update(Buffer.from(service.toUpperCase(), "utf16le")).digest();

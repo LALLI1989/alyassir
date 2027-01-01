@@ -274,7 +274,7 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
       code: "E_DB_ROLES",
       run: async () => {
         await ensureAppRole(superUrl, secrets.appPassword ?? "");
-        writeSecrets(log, p.secretsFile, secrets, p.secretDir);
+        writeSecrets(p.secretsFile, secrets);
       },
     },
     {

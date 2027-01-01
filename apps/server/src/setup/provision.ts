@@ -139,7 +139,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
       code: "E_FOLDERS",
       run: () => {
         for (const d of [o.dataDir, p.pgData, p.certDir, p.serviceDir, p.secretDir, p.backupDir]) makeDir(d, createdDirs);
-        protectFolders(log, p);
+        protectFolders(log, p, false);
       },
       undo: () => {
         // Remove only what this setup created. The logs folder is kept for support.
@@ -158,7 +158,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
           const now = new Date().toISOString();
           writeBackupCode(p.backupKeyFile, { code: backupCode, createdAt: now, activeSince: now });
         }
-        writeSecrets(log, p.secretsFile, {
+        writeSecrets(p.secretsFile, {
           pgSuperuser: "postgres",
           pgSuperPassword,
           dbUser: DB_OWNER,
@@ -167,7 +167,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
           appPassword,
           jwtSecret,
           pfxPassphrase,
-        }, p.secretDir);
+        });
       },
     },
     {
@@ -305,11 +305,11 @@ try {
           logDir: p.logDir,
           env: serviceEnv({ port: o.port, pfxPath: p.pfxPath, pfxPassphrase, appPassword, jwtSecret, pgBin: p.pgBin, dataDir: o.dataDir, secretsFile: p.secretsFile }),
         }));
-        protectFolders(log, p);
-        if (bootstrap) openBackupFolder(log, bootstrap.backupDir);
         run(log, p.winswExe, ["install"], { code: "E_SERVICE_INSTALL" });
         // Not LocalSystem, which owns the whole computer: the service's own account, with few rights.
         setServiceAccount(log, API_SERVICE, ownAccount(API_SERVICE));
+        protectFolders(log, p);
+        if (bootstrap) openBackupFolder(log, bootstrap.backupDir);
       },
       undo: () => {
         stopService(log, API_SERVICE);

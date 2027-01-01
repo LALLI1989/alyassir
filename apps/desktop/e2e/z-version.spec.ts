@@ -22,26 +22,28 @@ async function serverSays(page: Page, serverVersion: string) {
   });
 }
 
+/** A new sign-in (the page asks for it again after every load), until the server has given its version. */
 async function signIn(page: Page) {
+  const answered = page.waitForResponse("**/api/system/info");
   await page.goto("/");
   await page.getByLabel(ar.login.username).fill("manager");
   await page.getByLabel(ar.login.password).fill("manager-pass");
   await page.getByRole("button", { name: ar.login.submit }).click();
   await expect(page.getByTestId("current-user")).toBeVisible();
+  await answered;
 }
 
 test("a computer older or newer than the server: a yellow bar; the same version: nothing", async ({ page }) => {
   await serverSays(page, APP_VERSION);
   await signIn(page);
-  await page.waitForResponse("**/api/system/info").catch(() => undefined);
   await expect(page.getByTestId("version-banner")).toHaveCount(0);
 
   await serverSays(page, "9.0.0");
-  await page.reload();
+  await signIn(page);
   await expect(page.getByTestId("version-banner")).toHaveText(text(ar.version.updateThisComputer, "9.0.0"));
   await page.screenshot({ path: `${OUT}50-version.png` });
 
   await serverSays(page, "0.9.0");
-  await page.reload();
+  await signIn(page);
   await expect(page.getByTestId("version-banner")).toHaveText(text(ar.version.updateServer, "0.9.0"));
 });

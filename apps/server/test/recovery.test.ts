@@ -80,7 +80,7 @@ describe("manager recovery code", () => {
     expect(done.recoveryCode).toMatch(CODE);
     expect((await t.call("GET", "/api/me", { token: manager })).status).toBe(401);
     manager = (await t.login(MANAGER.username, MANAGER.password)).accessToken;
-    expect((await recover(MANAGER.username, printed, "x-pass-77")).body.code).toBe("RECOVERY_INVALID");
+    expect((await recover(MANAGER.username, printed, "x-pass-7777")).body.code).toBe("RECOVERY_INVALID");
     const audit = await ownerQuery(t.db, "SELECT after, device FROM audit_log WHERE action = 'auth.recovered' ORDER BY id");
     expect(audit.rows.at(-1)).toEqual({ after: { way: "server_tool", windowsUser: "Administrateur" }, device: "server-tool" });
     const msgs = await ownerQuery(t.db, "SELECT count(*)::int AS n FROM message_threads WHERE subject = 'system:manager_recovered'");

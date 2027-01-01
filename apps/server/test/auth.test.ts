@@ -36,13 +36,16 @@ describe("sign in", () => {
   });
 
   it("refuses an app too old for this server", async () => {
+    // The apps from before the final version (01/01/2027).
+    const old = await t.call("POST", "/api/auth/login", { body: MANAGER, headers: { "x-alyassir-client-version": "0.1.0" } });
+    expect(old).toMatchObject({ status: 426, body: { code: "CLIENT_TOO_OLD" } });
     await ownerQuery(t.db, "UPDATE system_info SET min_client_version = '9.0.0'");
     t.app.get(SystemService).clearCache();
     try {
       const res = await t.call("POST", "/api/auth/login", { body: MANAGER });
       expect(res).toMatchObject({ status: 426, body: { code: "CLIENT_TOO_OLD" } });
     } finally {
-      await ownerQuery(t.db, "UPDATE system_info SET min_client_version = '0.1.0'");
+      await ownerQuery(t.db, "UPDATE system_info SET min_client_version = '1.0.0'");
       t.app.get(SystemService).clearCache();
     }
   });

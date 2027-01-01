@@ -1,7 +1,7 @@
 //! Runs against a real installed server (used by the Windows installer test on GitHub).
 //! Skipped unless ALYASSIR_TEST_URL and ALYASSIR_TEST_FINGERPRINT are set.
 
-use server_link::{check, probe, LinkError};
+use server_link::{check, find, normalize_address, probe, LinkError};
 
 fn target() -> Option<(String, String)> {
     Some((std::env::var("ALYASSIR_TEST_URL").ok()?, std::env::var("ALYASSIR_TEST_FINGERPRINT").ok()?))
@@ -32,6 +32,17 @@ async fn pinned_check_rejects_another_certificate() {
         Err(LinkError::FingerprintMismatch { seen }) => assert_eq!(seen, expected),
         other => panic!("expected FingerprintMismatch, got {other:?}"),
     }
+}
+
+/// A new router changed the server's number: found again at another known address, with the same certificate only.
+#[tokio::test]
+async fn finds_the_server_at_another_address() {
+    let Some((url, expected)) = target() else { return };
+    // 192.0.2.1 is reserved for documentation: nobody answers there.
+    let known = vec!["https://192.0.2.1:4100".to_string(), url.clone()];
+    assert_eq!(find(&known, &expected).await, Some(normalize_address(&url).unwrap().to_string()));
+    let prefix = if expected.starts_with("00") { "FF" } else { "00" };
+    assert_eq!(find(&known, &format!("{prefix}{}", &expected[2..])).await, None);
 }
 
 /// Realtime link over the pinned certificate. Needs ALYASSIR_TEST_TOKEN (an access token).

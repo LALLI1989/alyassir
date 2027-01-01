@@ -1,6 +1,6 @@
 {
   "name": "@alyassir/i18n",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Interface texts (ar / fr), from the glossary in docs/glossary.md.",
   "type": "module",

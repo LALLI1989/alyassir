@@ -1,7 +1,8 @@
 # Downloads the third-party programs bundled in the installer into installer/vendor.
 # Runs on the GitHub Windows build machine. Nothing here runs on the owner's computer.
 param(
-  [string]$NodeMajor = "22",
+  # Security fixes until 30/04/2029 (checked 01/01/2027; 22 stops on 30/04/2027).
+  [string]$NodeMajor = "26",
   [string]$PgVersion = "16.15-1",
   [string]$WinSWVersion = "2.12.0"
 )

@@ -34,8 +34,8 @@
 - بعد عودة الخادم أدخل كل عملية، واكتب رقم الوصل في خانة «**رقم الوصل الورقي**».
 
 ## 4. «تعذّر الوصول إلى الخادم» بعد إعادة تشغيل الحواسيب
-- السبب الغالب: أعطى الراوتر حاسوب الخادم رقمًا جديدًا.
-- في شاشة الدخول اضغط «إعداد الاتصال بالخادم»، واكتب **اسم حاسوب الخادم** (مثل `PC-SERVEUR:4100`) بدل الرقم، فالاسم لا يتغير. على حاسوب الخادم نفسه اكتب `127.0.0.1`. البصمة تبقى نفسها.
+- السبب الغالب: أعطى الراوتر حاسوب الخادم رقمًا جديدًا. يبحث كل حاسوب وحده عن الخادم في عناوينه الأخرى: انتظر نصف دقيقة ثم أعد المحاولة.
+- إن بقيت الرسالة: في شاشة الدخول اضغط «إعداد الاتصال بالخادم»، واكتب **اسم حاسوب الخادم** (مثل `PC-SERVEUR:4100`) بدل الرقم، فالاسم لا يتغير. على حاسوب الخادم نفسه اكتب `127.0.0.1`. البصمة تبقى نفسها.
 - للوقاية: اطلب من تقني الشبكة «حجز عنوان ثابت» (DHCP Reservation) لحاسوب الخادم في الراوتر.
 
 ## 5. إطفاء الخادم إطفاءً صحيحًا
@@ -89,8 +89,8 @@
 - Au retour du serveur, saisissez chaque opération avec le numéro dans le champ « **N° du reçu papier** ».
 
 ## 4. « Impossible de joindre le serveur » après un redémarrage
-- Cause la plus fréquente : la box a donné un nouveau numéro à l'ordinateur serveur.
-- Sur l'écran de connexion, cliquez sur « Paramètres de connexion au serveur » et saisissez le **nom de l'ordinateur serveur** (par exemple `PC-SERVEUR:4100`) au lieu du numéro : le nom ne change pas. Sur le serveur lui-même, saisissez `127.0.0.1`. L'empreinte reste la même.
+- Cause la plus fréquente : la box a donné un nouveau numéro à l'ordinateur serveur. Chaque poste cherche tout seul le serveur à ses autres adresses : attendez une demi-minute, puis réessayez.
+- Si le message reste : sur l'écran de connexion, cliquez sur « Paramètres de connexion au serveur » et saisissez le **nom de l'ordinateur serveur** (par exemple `PC-SERVEUR:4100`) au lieu du numéro : le nom ne change pas. Sur le serveur lui-même, saisissez `127.0.0.1`. L'empreinte reste la même.
 - En prévention : demandez au technicien réseau une « réservation d'adresse » (DHCP) pour le serveur dans la box.
 
 ## 5. Éteindre correctement le serveur

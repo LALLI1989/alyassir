@@ -82,7 +82,7 @@ async fn run_inner(server: &Server, token: &str, on_event: &mut impl FnMut(Socke
     let base = server.base();
     let host = base.host_str().ok_or(LinkError::InvalidAddress)?.to_string();
     let port = base.port_or_known_default().ok_or(LinkError::InvalidAddress)?;
-    let unreachable = |e: &dyn std::fmt::Display| LinkError::Unreachable { detail: e.to_string() };
+    let unreachable = |e: &dyn std::fmt::Display| LinkError::Unreachable { detail: e.to_string(), sent: false };
 
     let tcp = timeout(Duration::from_secs(5), TcpStream::connect((host.as_str(), port)))
         .await

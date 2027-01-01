@@ -19,6 +19,11 @@ $Logs = Join-Path $env:RUNNER_TEMP "alyassir-logs"
 $BackupDir = "C:\AlyassirDrive"
 $ManagerPass = "Gerant-2026"
 New-Item -ItemType Directory -Force -Path $Logs, $BackupDir | Out-Null
+# A folder that only administrators can open, like one inside somebody's profile: the server, which has few
+# rights since 01/01/2027, must be let in by setup.
+& icacls.exe $BackupDir /inheritance:r /grant "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /Q | Out-Null
+# The version under test: the one of the program itself.
+$Version = (Get-Content "$PSScriptRoot\..\..\apps\server\package.json" -Raw | ConvertFrom-Json).version
 $Bootstrap = @("/TESTAGENCY=1", "/MANAGER=gerant", "/MANAGERPASS=$ManagerPass", "/BACKUPDIR=$BackupDir")
 $script:Run = 0
 $script:Passed = @()
@@ -95,7 +100,7 @@ function Health {
 function Api([string]$method, [string]$path, $body = $null, [string]$token = "", [int]$seconds = 20) {
   $out = Join-Path $env:RUNNER_TEMP "api-out.json"
   $curlArgs = @("-sk", "--max-time", "$seconds", "-o", $out, "-w", "%{http_code}", "-X", $method,
-    "-H", "content-type: application/json", "-H", "x-alyassir-client-version: 0.1.0", "-H", "x-alyassir-device: CI-WINDOWS", "-H", "x-alyassir-user-active: 1")
+    "-H", "content-type: application/json", "-H", "x-alyassir-client-version: $Version", "-H", "x-alyassir-device: CI-WINDOWS", "-H", "x-alyassir-user-active: 1")
   if ($token) { $curlArgs += @("-H", "authorization: Bearer $token") }
   if ($null -ne $body) {
     $in = Join-Path $env:RUNNER_TEMP "api-in.json"
@@ -139,6 +144,37 @@ function Wipe-Everything {
   if (Test-Path $Data) { Remove-Item -Recurse -Force $Data }
 }
 
+function ServerAccount { return (Get-CimInstance Win32_Service -Filter "Name='AlyassirServer'").StartName }
+
+# The server works with its own Windows account (owner decision 01/01/2027), not as the whole computer.
+function Check-Rights([string]$label, [string]$token) {
+  Check ((ServerAccount) -eq "NT SERVICE\AlyassirServer") "$label - the service has its own account ($(ServerAccount))"
+  $node = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -like "$App\server\*" })
+  $owner = if ($node.Count) { ($node[0] | Invoke-CimMethod -MethodName GetOwner).User } else { "no program" }
+  Check ($node.Count -eq 1 -and $owner -eq "AlyassirServer") "$label - the server program really runs with it ($owner)"
+  # The server itself tries to write there when the manager chooses a folder.
+  foreach ($closed in @("$App\server", "$env:SystemRoot\System32", "$Data\pgdata")) {
+    $try = Api "PUT" "/api/backups/folder" @{ path = $closed } $token
+    Check ($try.status -ge 400 -and $try.body.code -eq "BACKUP_DIR_UNUSABLE") "$label - it cannot write in $closed"
+  }
+  $dir = Api "PUT" "/api/backups/folder" @{ path = $BackupDir } $token
+  Check ($dir.status -eq 200 -and -not $dir.body.dirProblem) "$label - it can write in the folder of the backups"
+}
+
+# Windows calls a new network "public": the other computers of the same network must still come in.
+function Check-Firewall([string]$label) {
+  $rules = @(Get-NetFirewallRule -DisplayName $Rule)
+  Check ($rules.Count -eq 2) "$label - two firewall rules, once each ($($rules.Count))"
+  foreach ($r in $rules) {
+    $ports = $r | Get-NetFirewallPortFilter
+    Check ("$($r.Enabled)" -eq "True" -and "$($r.Direction)" -eq "Inbound" -and "$($r.Action)" -eq "Allow") "$label - firewall ($($r.Profile)): incoming connections are allowed"
+    Check ($ports.LocalPort -eq "$Port" -and $ports.Protocol -eq "TCP") "$label - firewall ($($r.Profile)): TCP port $Port only"
+  }
+  Check (@($rules | Where-Object { "$($_.Profile)" -eq "Private" }).Count -eq 1) "$label - firewall: open on a private network"
+  $other = @($rules | Where-Object { "$($_.Profile)" -match "Public" -and "$($_.Profile)" -match "Domain" })
+  Check ($other.Count -eq 1 -and "$(($other[0] | Get-NetFirewallAddressFilter).RemoteAddress)" -eq "LocalSubnet") "$label - firewall: on any other network, only for the computers of the same local network"
+}
+
 # ---- Updates from the last published installer (owner decision 28/12/2026) ----
 
 # Installs the program the agency has today, with an employee, a message, a policy and a claim.
@@ -170,6 +206,7 @@ function Install-Previous {
   $script:PolicyId = $policy.body.id
   $script:OldSteps = Migrations
   $script:OldMain = (Get-FileHash "$App\server\dist\main.js").Hash
+  $script:OldAccount = ServerAccount
   $script:NewSteps = "$((Get-ChildItem "$PSScriptRoot\..\..\packages\db\migrations\*.sql").Count)"
   Write-Host "  database steps: $($script:OldSteps) published, $($script:NewSteps) in this version"
 }
@@ -192,12 +229,16 @@ function Check-Working([string]$label) {
 function Check-OldVersion([string]$label) {
   $null = Check-Working $label
   Check ((Get-FileHash "$App\server\dist\main.js").Hash -eq $script:OldMain) "$label - the program from before the update is back"
+  Check ((ServerAccount) -eq $script:OldAccount) "$label - the service has its account from before ($($script:OldAccount))"
   Check ((Migrations) -eq $script:OldSteps) "$label - the database is as before the update ($($script:OldSteps) steps)"
 }
 function Check-NewVersion([string]$label) {
   $token = Check-Working $label
   Check ((Get-FileHash "$App\server\dist\main.js").Hash -ne $script:OldMain) "$label - the new program is in place"
   Check ((Migrations) -eq $script:NewSteps) "$label - every database step is applied ($($script:NewSteps))"
+  Check ((Health).version -eq $Version) "$label - the server says version $Version"
+  Check-Rights $label $token
+  Check-Firewall $label
   return $token
 }
 
@@ -235,7 +276,7 @@ try {
   if (Want "failures") {
     Write-Host "`n=== 3. An update that fails, at every step, from the published version ==="
     Install-Previous
-    foreach ($step in @("preflight", "pg-start", "recover", "backup", "roles", "migrations", "bootstrap", "service-config", "api-start", "state")) {
+    foreach ($step in @("preflight", "pg-start", "recover", "backup", "roles", "migrations", "bootstrap", "service-config", "api-start", "firewall", "state")) {
       $started = Get-Date
       $code = Install @("/SIMULATEFAIL=$step")
       Check ($code -eq 10 -and (IniValue "code") -eq "E_SIMULATED") "failure at '$step' - setup reports it and says the old program works (exit code $code)"
@@ -384,14 +425,11 @@ try {
   $apiListen = @(Get-NetTCPConnection -State Listen -LocalPort $Port)
   Check ($apiListen | Where-Object { $_.LocalAddress -eq "0.0.0.0" }) "API listens on the network on port $Port"
 
-  $fw = Get-NetFirewallRule -DisplayName $Rule
-  $fwPort = $fw | Get-NetFirewallPortFilter
-  Check ($fw.Enabled -eq "True" -and $fw.Direction -eq "Inbound" -and $fw.Action -eq "Allow") "firewall rule allows incoming connections"
-  Check ($fw.Profile.ToString() -eq "Private") "firewall rule is for private networks only"
-  Check ($fwPort.LocalPort -eq "$Port" -and $fwPort.Protocol -eq "TCP") "firewall rule is for TCP port $Port only"
+  Check-Firewall "new server"
 
   $h = Health
   Check ($h -and $h.status -eq "ok" -and $h.database -eq "ok") "health check over HTTPS: server OK, database OK"
+  Check ($h.version -eq $Version) "the server says version $Version"
   $byName = HealthAt $serverName
   Check ($byName -and $byName.status -eq "ok") "the server answers by the computer's name ($serverName), not only by its number"
   foreach ($dir in @("$Data\pgdata", "$Data\secrets", "$Data\certs", "$Data\service", "$Data\backups")) { Assert-Private $dir }
@@ -425,6 +463,9 @@ try {
   Write-Host "  agency name expected: $wantCodes"
   Check ($agency.body.nameAr -eq $expectedName) "agency name in Arabic saved correctly (received: $gotCodes)"
   Check ($agency.body.backupDir -eq $BackupDir) "Google Drive backup folder saved"
+  Check-Rights "new server" $token
+  $urls = @((Api "GET" "/api/system/addresses" $null $token).body.urls)
+  Check ($urls -contains $url -and $urls -contains (IniValue "url1")) "the other computers learn every address of the server ($($urls -join ', '))"
   $emp = Api "POST" "/api/users" @{ username = "salma"; displayName = "Salma"; password = "salma-pass" } $token
   Check ($emp.status -eq 201) "the manager creates an employee"
   $bad = Login "gerant" "wrong-password"
@@ -543,10 +584,44 @@ try {
   $h = Health
   Check ($h -and $h.status -eq "ok" -and $h.database -eq "ok") "the server works again at once, without installing anything"
   Check ((Login "gerant" $ManagerPass).status -eq 200 -and (Login "salma" "salma-pass").status -eq 200) "the manager and the employee sign in after the failed update"
+  # As if many updates had been made before: only the last five backups of this kind stay.
+  $pre = Get-ChildItem "$Data\backups\pre-update-*.dump" | Select-Object -First 1
+  foreach ($n in 1..6) { Copy-Item $pre.FullName "$Data\backups\pre-update-2026010$n-100000.dump" }
   $code = Install @()
   Check ($code -eq 0) "the next update succeeds"
+  Check ((Get-ChildItem "$Data\backups\pre-update-*.dump").Count -eq 5) "only the last five backups taken before an update stay"
+  Check (Test-Path $pre.FullName) "the recent ones are among them"
+  Check-Rights "after an update" (Login "gerant" $ManagerPass).body.accessToken
+  Check-Firewall "after an update"
   Check ((Login "salma" "salma-pass").status -eq 200) "the employee signs in after the update"
   Check ((Get-ChildItem "$Data\backups\pre-update-*.dump").Count -ge 2) "a backup was taken before each update"
+
+  Write-Host "`n=== 7b. An older installer is refused (owner decision 01/01/2027) ==="
+  $stateFile = "$App\provision-state.json"
+  $state = [System.IO.File]::ReadAllText($stateFile)
+  Check ($state.Contains("`"version`": `"$Version`"")) "the installed version is written down ($Version)"
+  $mainBefore = (Get-Item "$App\server\dist\main.js").LastWriteTimeUtc
+  [System.IO.File]::WriteAllText($stateFile, $state.Replace("`"version`": `"$Version`"", "`"version`": `"99.0.0`""))
+  try { $code = Install @() } finally { [System.IO.File]::WriteAllText($stateFile, $state) }
+  Check ($code -eq 1) "setup refuses to put an older version over a newer one (exit code $code)"
+  Check ((Get-Item "$App\server\dist\main.js").LastWriteTimeUtc -eq $mainBefore -and (Health).status -eq "ok") "nothing was touched, the server still works"
+
+  Write-Host "`n=== 7c. What the server must still see with few rights ==="
+  $token = (Login "gerant" $ManagerPass).body.accessToken
+  $set = (Api "GET" "/api/backups" $null $token).body.settings
+  $open = Api "PUT" "/api/backups/settings" @{ workDays = @(1, 2, 3, 4, 5, 6, 7); workStart = "00:00"; workEnd = "23:59"; usbTime = $set.usbTime; driveQuotaGb = $set.driveQuotaGb } $token
+  Check ($open.status -eq 200) "the agency works all day, for this test"
+  $drive = Join-Path $env:RUNNER_TEMP "GoogleDriveFS.exe"
+  Copy-Item "$App\server\node.exe" $drive   # any program that lasts, under that name
+  $fake = Start-Process $drive -ArgumentList "-e", "`"setTimeout(()=>{},900000)`"" -PassThru -WindowStyle Hidden
+  Restart-Service AlyassirServer   # it looks at the start, then once an hour
+  Check (Wait-Until { $x = Health; $x -and $x.status -eq "ok" } 120) "the server starts again"
+  $token = (Login "gerant" $ManagerPass).body.accessToken
+  Check (Wait-Until { (Api "GET" "/api/backups" $null $token).body.drive.running -eq $true } 150) "the server sees that the Google Drive program is running"
+  $fake | Stop-Process -Force
+  Check ((Api "GET" "/api/backups/usb" $null $token 40).status -eq 200) "the server looks for USB keys"
+  Check (-not (Select-String -Path "$Data\logs\*.log" -SimpleMatch "USB drives:" -Quiet)) "Windows lets it look"
+  Api "PUT" "/api/backups/settings" @{ workDays = $set.workDays; workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = $set.driveQuotaGb } $token | Out-Null
 
   Write-Host "`n=== 8. Restart (like turning the server computer off and on) ==="
   Stop-Service AlyassirServer
@@ -582,6 +657,16 @@ try {
   Check (-not (Test-Path "$App\pgsql")) "no database installed"
   Check (-not (Test-Path "$App\server")) "no server installed"
   Check ($null -eq (Get-Service AlyassirServer -ErrorAction SilentlyContinue)) "no Windows service"
+  # Updated without saying what this computer is: it stays the computer of an employee.
+  $code = Install @()
+  Check ($code -eq 0) "the next version is installed on it"
+  Check (-not (Test-Path "$App\server") -and $null -eq (Get-Service AlyassirServer -ErrorAction SilentlyContinue)) "it does not become a server by mistake"
+  $key = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C7E2B0F-3B7A-4E5B-9C0D-8A1F4E2D9B31}_is1"
+  Check ((Get-ItemProperty $key).DisplayVersion -eq $Version) "Windows shows version $Version"
+  Set-ItemProperty $key DisplayVersion "99.0.0"
+  $code = Install @()
+  Check ($code -eq 1) "an older installer is refused there too (exit code $code)"
+  Set-ItemProperty $key DisplayVersion $Version
   Uninstall
   Check (-not (Test-Path "$App\desktop\Alyassir.exe")) "user computer uninstall removes the app"
 
@@ -597,6 +682,7 @@ try {
   $names = @((Api "GET" "/api/clients?pageSize=100" $null $r.body.accessToken).body.items | ForEach-Object { $_.fullName })
   Check ($names -contains "Karim AVANT") "the agency's data is there (Karim AVANT)"
   Check ((Login "salma" "salma-pass").status -eq 200) "the employees of the backup sign in too"
+  Check-Rights "restored server" (Login "gerant" $ManagerPass).body.accessToken
   $fp = IniValue "fingerprint"
   Check ($fp -match "^([0-9A-F]{2}:){31}[0-9A-F]{2}$") "a new fingerprint is shown for the other computers"
   $secretsNew = Get-Content "$Data\secrets\secrets.json" | ConvertFrom-Json

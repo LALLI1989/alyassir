@@ -6,6 +6,7 @@
  */
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
 import {
+  APP_VERSION,
   HEADER_AS_OF,
   HEADER_CLIENT_VERSION,
   HEADER_LATE_REASON,
@@ -18,7 +19,6 @@ import {
 import { asClientError, base64Bytes, operationHeaders, SIGNED_OUT, userIsActive, type Adapter, type RequestOptions, type LinkState, type LoginResult } from "./types";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:4199";
-const VERSION = "0.1.0";
 
 type Listener<T> = (value: T) => void;
 const changeListeners = new Set<Listener<ChangeTopic>>();
@@ -62,7 +62,7 @@ function headers(options?: RequestOptions, hasBody = true): Record<string, strin
     ...(op.lateReason ? { [HEADER_LATE_REASON]: op.lateReason } : {}),
     // Like the desktop app: a JSON type only with a body (an empty JSON body is refused).
     ...(hasBody ? { "content-type": "application/json" } : {}),
-    [HEADER_CLIENT_VERSION]: VERSION,
+    [HEADER_CLIENT_VERSION]: APP_VERSION,
     [HEADER_DEVICE]: "BROWSER-TEST",
     [HEADER_USER_ACTIVE]: userIsActive() ? "1" : "0",
     ...(access ? { authorization: `Bearer ${access}` } : {}),

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Client } from "pg";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { APP_ROLE, migrate } from "@alyassir/db";
-import { HEADER_CLIENT_VERSION, HEADER_DEVICE, HEADER_USER_ACTIVE, type LoginResponse } from "@alyassir/shared";
+import { APP_VERSION, HEADER_CLIENT_VERSION, HEADER_DEVICE, HEADER_USER_ACTIVE, type LoginResponse } from "@alyassir/shared";
 import { createApp } from "../src/app";
 import type { ServerConfig } from "../src/config";
 import { bootstrapData } from "../src/setup/common";
@@ -103,7 +103,7 @@ export async function ownerQuery(db: TestDb, sql: string, params: unknown[] = []
   }
 }
 
-export const CLIENT_HEADERS = { [HEADER_CLIENT_VERSION]: "0.1.0", [HEADER_DEVICE]: "PC-TEST", [HEADER_USER_ACTIVE]: "1" };
+export const CLIENT_HEADERS = { [HEADER_CLIENT_VERSION]: APP_VERSION, [HEADER_DEVICE]: "PC-TEST", [HEADER_USER_ACTIVE]: "1" };
 
 export interface TestApp {
   app: NestFastifyApplication;

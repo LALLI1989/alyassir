@@ -8,7 +8,9 @@
  * update-started.txt when it starts during an update: from then on the new program is the good one,
  * even if setup was cut before it could say so.
  *
- * The program folder (Program Files) can only be written by administrators and by the services.
+ * The marker is in the program folder (Program Files), which only administrators can write. The server has an
+ * account with few rights since 01/01/2027: it writes update-started.txt in its own backup folder, closed to
+ * the ordinary users of Windows (before, it was next to the marker).
  */
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -22,10 +24,19 @@ export interface UpdateMarker {
   db?: "changing";
   /** The service file is being changed: its old version is in "<file>.previous". */
   service?: "changing";
+  /** The Windows account the service had before the update. */
+  account?: string;
 }
 
 export const markerPath = (appDir: string) => join(appDir, "update-pending.json");
-export const startedPath = (appDir: string) => join(appDir, "update-started.txt");
+export const startedPath = (dataDir: string) => join(dataDir, "backups", "update-started.txt");
+/** Where the servers before 1.0.0 wrote it. */
+const oldStartedPath = (appDir: string) => join(appDir, "update-started.txt");
+
+export function forgetStarted(appDir: string, dataDir: string): void {
+  rmSync(startedPath(dataDir), { force: true });
+  rmSync(oldStartedPath(appDir), { force: true });
+}
 
 /** The marker, or null when no update is in progress. A damaged file counts as "nothing known". */
 export function readMarker(appDir: string): UpdateMarker | null {
@@ -53,12 +64,12 @@ export function writeMarker(appDir: string, marker: UpdateMarker): void {
 }
 
 /** The update is finished: the marker goes first, so a cut here still means "finished". */
-export function clearMarker(appDir: string): void {
+export function clearMarker(appDir: string, dataDir: string): void {
   rmSync(markerPath(appDir), { force: true });
-  rmSync(startedPath(appDir), { force: true });
+  forgetStarted(appDir, dataDir);
 }
 
 /** Called by the server once it answers. Does nothing outside an update. */
-export function markServerStarted(appDir: string): void {
-  if (existsSync(markerPath(appDir))) writeFileSync(startedPath(appDir), new Date().toISOString());
+export function markServerStarted(appDir: string, dataDir: string): void {
+  if (existsSync(markerPath(appDir))) writeFileSync(startedPath(dataDir), new Date().toISOString());
 }

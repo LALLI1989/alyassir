@@ -47,8 +47,6 @@ export const users = pgTable("users", {
   isSupervisor: boolean("is_supervisor").notNull().default(false),
   language: text("language").$type<"ar" | "fr">(),
   isActive: boolean("is_active").notNull().default(true),
-  failedAttempts: integer("failed_attempts").notNull().default(0),
-  lockedUntil: ts("locked_until"),
   // Manager recovery code (Phase 8A): hashed, shown once.
   recoveryCodeHash: text("recovery_code_hash"),
   recoveryCreatedAt: ts("recovery_created_at"),
@@ -928,6 +926,20 @@ export const allTables = {
 };
 
 /** Google Drive watch on the server computer and the weekly confirmation (Phase 8A). One row. */
+/** Wrong passwords of an account from one computer (owner decision 01/01/2027). */
+export const loginLocks = pgTable(
+  "login_locks",
+  {
+    userId: uuid("user_id").notNull(),
+    ip: text("ip").notNull(),
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: ts("locked_until"),
+    device: text("device"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.ip] })],
+);
+
 export const driveWatch = pgTable("drive_watch", {
   id: smallint("id").primaryKey(),
   checkedAt: ts("checked_at"),

@@ -36,7 +36,7 @@ describe("manager recovery code", () => {
     expect((await recover(MANAGER.username, "AAAA-AAAA-AAAA-AAAA", "new-pass-1")).body.code).toBe("RECOVERY_INVALID");
     expect((await recover("karima", printed, "new-pass-1")).body.code).toBe("RECOVERY_INVALID");
     expect((await recover(MANAGER.username, "0000-1111-OOOO-IIII", "new-pass-1")).body.code).toBe("RECOVERY_INVALID");
-    expect((await recover(MANAGER.username, printed, "123")).body.code).toBe("VALIDATION");
+    expect((await recover(MANAGER.username, printed, "123456789")).body).toMatchObject({ code: "VALIDATION", fields: { newPassword: "manager_password_too_short" } });
   });
 
   it("sets a new password, ends the manager's sessions, gives a new code; the old code stops working", async () => {

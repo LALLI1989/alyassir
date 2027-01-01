@@ -7,14 +7,14 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use server_link::socket::{SocketEnd, SocketEvent};
-use server_link::{Health, LinkError, Probe, Server};
+use server_link::{Health, LinkError, Probe, Reply, Server};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::Mutex;
 
@@ -35,7 +35,18 @@ static NEXT_WINDOW: AtomicU32 = AtomicU32::new(1);
 struct SavedServer {
     url: String,
     fingerprint: String,
+    /// The other addresses of the same server (absent in the files of the versions before 1.0.0).
+    #[serde(default)]
+    addresses: Vec<String>,
 }
+
+/// The last search of the server at its other addresses, and whether it answered. Its lock also keeps one
+/// writer at a time for the saved file.
+#[derive(Default)]
+struct Finder(Mutex<Option<(Instant, bool)>>);
+
+/// Many requests fail together when the server stops: they share one search.
+const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(10);
 
 struct Tokens {
     access: String,
@@ -61,6 +72,15 @@ fn config_file(app: &AppHandle) -> Result<PathBuf, String> {
 fn load(app: &AppHandle) -> Option<SavedServer> {
     let text = fs::read_to_string(config_file(app).ok()?).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// Written beside, then renamed: a power cut never leaves half a file.
+fn store(app: &AppHandle, saved: &SavedServer) -> Result<(), String> {
+    let file = config_file(app)?;
+    let json = serde_json::to_string_pretty(saved).map_err(|e| e.to_string())?;
+    let beside = file.with_extension("json.new");
+    fs::write(&beside, json).map_err(|e| e.to_string())?;
+    fs::rename(&beside, &file).map_err(|e| e.to_string())
 }
 
 fn device_name() -> String {
@@ -100,6 +120,89 @@ fn tokens_from(body: &Value) -> Option<Tokens> {
 fn server_for(app: &AppHandle) -> Result<Server, Value> {
     let saved = load(app).ok_or_else(|| json!({ "code": "NETWORK" }))?;
     Server::new(&saved.url, &saved.fingerprint).map_err(link_error)
+}
+
+/// The server does not answer at the address in use. A new router may have given it another number: the same
+/// server, known by its certificate, is looked for at its other addresses (owner decision 01/01/2027).
+/// True = it answers now, and the saved file and the session use the address that works.
+async fn relocate(app: &AppHandle, shared: &Shared, failed: &Server) -> bool {
+    if failed.is_local() {
+        return false;
+    }
+    let finder = app.state::<Finder>();
+    let mut last = finder.0.lock().await;
+    let Some(mut saved) = load(app) else { return false };
+    let Ok(mut server) = Server::new(&saved.url, &saved.fingerprint) else { return false };
+    // Another server was chosen in the meantime: nothing of this session goes there.
+    if server.fingerprint() != failed.fingerprint() {
+        return false;
+    }
+    // Otherwise another request has just found the new address.
+    if server.base() == failed.base() {
+        if let Some((at, answered)) = *last {
+            if at.elapsed() < SEARCH_AGAIN_AFTER {
+                return answered;
+            }
+        }
+        let known = server_link::merge_addresses(&saved.url, &[], &saved.addresses);
+        let found = if known.len() > 1 { server_link::find(&known, &saved.fingerprint).await } else { None };
+        *last = Some((Instant::now(), found.is_some()));
+        let Some(url) = found else { return false };
+        if url != server.base().as_str() {
+            let Ok(moved) = Server::new(&url, &saved.fingerprint) else { return false };
+            server = moved;
+            saved.url = url;
+            saved.addresses = known;
+            let _ = store(app, &saved);
+        }
+    }
+    let mut session = shared.lock().await;
+    if session.server.as_ref().is_some_and(|s| s.fingerprint() == server.fingerprint()) {
+        session.server = Some(server);
+    }
+    true
+}
+
+async fn relocate_session(app: &AppHandle, shared: &Shared) -> bool {
+    let current = shared.lock().await.server.clone();
+    match current {
+        Some(server) => relocate(app, shared, &server).await,
+        None => false,
+    }
+}
+
+/// Remembers every address of the server, for the day one of them changes.
+async fn learn_addresses(app: AppHandle, server: Server, access: String) {
+    let Ok(reply) = server.send("GET", "/api/system/addresses", None, &headers(Some(&access), false)).await else { return };
+    let Some(urls) = reply.body.get("urls").and_then(|u| u.as_array()).filter(|_| reply.status == 200) else { return };
+    let given: Vec<String> = urls.iter().filter_map(|u| u.as_str().map(String::from)).collect();
+    let finder = app.state::<Finder>();
+    let _one_writer = finder.0.lock().await;
+    let Some(mut saved) = load(&app) else { return };
+    if server_link::parse_fingerprint(&saved.fingerprint).as_deref() != Some(server.fingerprint()) {
+        return;
+    }
+    let addresses = server_link::merge_addresses(&saved.url, &given, &saved.addresses);
+    if addresses != saved.addresses {
+        saved.addresses = addresses;
+        let _ = store(&app, &saved);
+    }
+}
+
+/// A request without a session (sign-in, recovery). When it never left, it goes again to the address found.
+async fn send_signed_out(app: &AppHandle, shared: &Shared, path: &str, body: &Value) -> Result<(Server, Reply), Value> {
+    let server = server_for(app)?;
+    let error = match server.send("POST", path, Some(body), &headers(None, true)).await {
+        Ok(reply) => return Ok((server, reply)),
+        Err(e) => e,
+    };
+    let never_left = matches!(error, LinkError::Unreachable { sent: false, .. });
+    if !never_left || !relocate(app, shared, &server).await {
+        return Err(link_error(error));
+    }
+    let server = server_for(app)?;
+    let reply = server.send("POST", path, Some(body), &headers(None, true)).await.map_err(link_error)?;
+    Ok((server, reply))
 }
 
 /// Opens a WhatsApp link (SPEC 18.4: a wa.me link only, nothing is sent by the program) in the
@@ -152,7 +255,16 @@ async fn probe_server(address: String) -> Result<Probe, LinkError> {
 }
 
 #[tauri::command]
-async fn check_server(app: AppHandle) -> Result<Health, LinkError> {
+async fn check_server(app: AppHandle, state: State<'_, Shared>) -> Result<Health, LinkError> {
+    let saved = load(&app).ok_or(LinkError::InvalidAddress)?;
+    let health = server_link::check(&saved.url, &saved.fingerprint).await;
+    if !matches!(health, Err(LinkError::Unreachable { .. })) {
+        return health;
+    }
+    let server = Server::new(&saved.url, &saved.fingerprint)?;
+    if !relocate(&app, state.inner(), &server).await {
+        return health;
+    }
     let saved = load(&app).ok_or(LinkError::InvalidAddress)?;
     server_link::check(&saved.url, &saved.fingerprint).await
 }
@@ -165,16 +277,19 @@ fn load_server(app: AppHandle) -> Option<SavedServer> {
 #[tauri::command]
 fn save_server(app: AppHandle, url: String, fingerprint: String) -> Result<(), String> {
     server_link::normalize_address(&url).map_err(|e| e.to_string())?;
-    server_link::parse_fingerprint(&fingerprint).ok_or("invalid fingerprint")?;
-    let json = serde_json::to_string_pretty(&SavedServer { url, fingerprint }).map_err(|e| e.to_string())?;
-    fs::write(config_file(&app)?, json).map_err(|e| e.to_string())
+    let confirmed = server_link::parse_fingerprint(&fingerprint).ok_or("invalid fingerprint")?;
+    // The same server typed again keeps its other addresses; another server starts with its own.
+    let addresses = match load(&app) {
+        Some(old) if server_link::parse_fingerprint(&old.fingerprint) == Some(confirmed) => server_link::merge_addresses(&url, &[], &old.addresses),
+        _ => Vec::new(),
+    };
+    store(&app, &SavedServer { url, fingerprint, addresses })
 }
 
 #[tauri::command]
 async fn api_login(app: AppHandle, state: State<'_, Shared>, username: String, password: String) -> Result<Value, Value> {
-    let server = server_for(&app)?;
     let body = json!({ "username": username, "password": password });
-    let reply = server.send("POST", "/api/auth/login", Some(&body), &headers(None, true)).await.map_err(link_error)?;
+    let (server, reply) = send_signed_out(&app, state.inner(), "/api/auth/login", &body).await?;
     if reply.status != 200 {
         return Err(reply.body);
     }
@@ -198,10 +313,9 @@ async fn api_login(app: AppHandle, state: State<'_, Shared>, username: String, p
 /// Phase 8A: "I forgot the manager's password" on the sign-in screen (no session yet).
 /// Only this one public route; the new recovery code is returned to be shown once.
 #[tauri::command]
-async fn api_recover(app: AppHandle, username: String, code: String, new_password: String) -> Result<Value, Value> {
-    let server = server_for(&app)?;
+async fn api_recover(app: AppHandle, state: State<'_, Shared>, username: String, code: String, new_password: String) -> Result<Value, Value> {
     let body = json!({ "username": username, "code": code, "newPassword": new_password });
-    let reply = server.send("POST", "/api/auth/recover", Some(&body), &headers(None, true)).await.map_err(link_error)?;
+    let (_, reply) = send_signed_out(&app, state.inner(), "/api/auth/recover", &body).await?;
     if reply.status != 200 {
         return Err(reply.body);
     }
@@ -325,10 +439,17 @@ async fn api_request(
         extra.push(("x-alyassir-late-reason".into(), reason));
     }
     let mut refreshed = false;
+    let mut searched = false;
     loop {
         let (server, access) = match access_token(&shared, false).await {
             Ok(v) => v,
-            Err(code) if code == "NETWORK" => return Err(json!({ "code": "NETWORK" })),
+            Err(code) if code == "NETWORK" => {
+                if !searched && relocate_session(&app, &shared).await {
+                    searched = true;
+                    continue;
+                }
+                return Err(json!({ "code": "NETWORK" }));
+            }
             Err(code) => {
                 end_session(&app, &shared, &code).await;
                 return Err(json!({ "code": code }));
@@ -336,7 +457,18 @@ async fn api_request(
         };
         let mut all = headers(Some(&access), user_active);
         all.extend(extra.iter().cloned());
-        let reply = server.send(&method, &path, body.as_ref(), &all).await.map_err(link_error)?;
+        let reply = match server.send(&method, &path, body.as_ref(), &all).await {
+            Ok(reply) => reply,
+            Err(e) => {
+                // Sent again only when that is harmless: it never left this computer, or it only reads.
+                let harmless = matches!(e, LinkError::Unreachable { sent, .. } if !sent || method == "GET");
+                if harmless && !searched && relocate(&app, &shared, &server).await {
+                    searched = true;
+                    continue;
+                }
+                return Err(link_error(e));
+            }
+        };
         if reply.status == 401 {
             let code = reply.body.get("code").and_then(|c| c.as_str()).unwrap_or("UNAUTHENTICATED").to_string();
             // An expired access token: refresh once and retry. Any other 401 ends the session.
@@ -372,6 +504,7 @@ fn spawn_socket(app: AppHandle, shared: Shared) -> tauri::async_runtime::JoinHan
                 Ok(v) => v,
                 Err(code) if code == "NETWORK" => {
                     let _ = app.emit(EVENT_LINK, json!({ "state": "disconnected" }));
+                    relocate_session(&app, &shared).await;
                     tokio::time::sleep(Duration::from_secs(3)).await;
                     continue;
                 }
@@ -387,9 +520,13 @@ fn spawn_socket(app: AppHandle, shared: Shared) -> tauri::async_runtime::JoinHan
                 }
             };
             let emitter = app.clone();
+            let connected = Arc::new(AtomicBool::new(false));
+            let (seen, known_server, known_token) = (connected.clone(), server.clone(), token.clone());
             let end = server_link::socket::run(&server, &token, move |event| match event {
                 // After a (re)connection the UI refetches everything it shows.
                 SocketEvent::Connected => {
+                    seen.store(true, Ordering::Relaxed);
+                    tauri::async_runtime::spawn(learn_addresses(emitter.clone(), known_server.clone(), known_token.clone()));
                     let _ = emitter.emit(EVENT_LINK, json!({ "state": "connected" }));
                 }
                 SocketEvent::Changed(topic) => {
@@ -399,6 +536,9 @@ fn spawn_socket(app: AppHandle, shared: Shared) -> tauri::async_runtime::JoinHan
             .await;
             let _ = app.emit(EVENT_LINK, json!({ "state": "disconnected" }));
             force_refresh = end == SocketEnd::Unauthorized;
+            if !force_refresh && !connected.load(Ordering::Relaxed) {
+                relocate(&app, &shared, &server).await;
+            }
             tokio::time::sleep(Duration::from_secs(if force_refresh { 1 } else { 3 })).await;
         }
     })
@@ -407,6 +547,7 @@ fn spawn_socket(app: AppHandle, shared: Shared) -> tauri::async_runtime::JoinHan
 fn main() {
     tauri::Builder::default()
         .manage(Shared::default())
+        .manage(Finder::default())
         .invoke_handler(tauri::generate_handler![
             probe_server,
             check_server,

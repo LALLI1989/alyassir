@@ -20,6 +20,7 @@ Status: proposed (Phase 0 spike, awaiting owner approval)
    `New-SelfSignedCertificate`, exported to a password-protected PFX, and removed from the Windows store.
    Its SHA-256 fingerprint is shown at the end of setup (SPEC 4.14).
 6. **Firewall**: one inbound TCP rule for the chosen port, **private networks only** (SPEC 6.1).
+   Changed on 01/01/2027 (SPEC 30): a second rule opens it on other networks for the local subnet only.
 7. **Desktop trust model**: the app never trusts a certificate authority. On first connection it shows the
    fingerprint; after the user confirms it, every connection must present exactly that certificate
    (pinning, in Rust `server-link`). A different certificate is refused with a clear warning.

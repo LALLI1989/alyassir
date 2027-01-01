@@ -10,6 +10,7 @@ import type { ar as Texts } from "@alyassir/i18n";
 const load = (lang: string) =>
   JSON.parse(readFileSync(new URL(`../../../packages/i18n/src/${lang}.json`, import.meta.url), "utf8")) as typeof Texts;
 const ar = load("ar");
+const APP_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const OUT = new URL("../screenshots/", import.meta.url).pathname;
 const API = "http://127.0.0.1:4199";
 
@@ -32,7 +33,7 @@ test.afterAll(async ({ request }) => moveClock(request, 0));
 
 test("the clock goes back: red bar, reading works, a new client is refused; right again: back to work", async ({ page, request }) => {
   await moveClock(request, -60);
-  const headers = { "x-alyassir-client-version": "0.1.0" };
+  const headers = { "x-alyassir-client-version": APP_VERSION };
   const token = (await (await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers })).json()).accessToken as string;
   const auth = { ...headers, authorization: `Bearer ${token}` };
   const client = { kind: "individual", fullName: "Horloge TEST", idType: "cin", idNumber: "HT445566", phone: "0664445566" };

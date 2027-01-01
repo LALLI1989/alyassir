@@ -20,7 +20,8 @@ for i in $(seq 1 30); do grep -q "follow-up samples added" /tmp/demo-server.log 
 grep -q "follow-up samples added" /tmp/demo-server.log || fail "follow-up samples not added"
 for i in $(seq 1 30); do curl -sf http://127.0.0.1:5173/ > /dev/null && break; sleep 2; done
 curl -sf -H "Host: demo-5173.app.github.dev" http://127.0.0.1:5173/ | grep -q '<div id="root">' || fail "interface page"
-H=(-H "content-type: application/json" -H "x-alyassir-client-version: 0.1.0")
+VERSION=$(node -p "JSON.parse(require('fs').readFileSync('apps/server/package.json')).version")
+H=(-H "content-type: application/json" -H "x-alyassir-client-version: $VERSION")
 curl -sf http://127.0.0.1:5173/api/health | grep -q '"status":"ok"' || fail "health through the interface address"
 TOKEN=$(curl -sf "${H[@]}" -d '{"username":"gerant","password":"gerant123"}' http://127.0.0.1:5173/api/auth/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).accessToken') || fail "login"
 TOTAL=$(curl -sf "${H[@]}" -H "authorization: Bearer $TOKEN" "http://127.0.0.1:5173/api/policies" | node -pe 'JSON.parse(require("fs").readFileSync(0)).total')

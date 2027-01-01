@@ -1,11 +1,14 @@
 # Collects everything the installer ships into installer/stage, then compiles setup.exe.
-param([string]$Version = "0.0.1")
+# The version is the program's own (packages/shared/src/version.ts, checked by a test).
+param([string]$Version = "")
 $ErrorActionPreference = "Stop"
 trap { Write-Host "::error title=stage::$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; exit 1 }
 $root = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $root
 $vendor = Join-Path $root "vendor"
 $stage = Join-Path $root "stage"
+if (-not $Version) { $Version = (Get-Content (Join-Path $repo "apps\server\package.json") -Raw | ConvertFrom-Json).version }
+if ($Version -notmatch "^\d+\.\d+\.\d+$") { throw "Not a version: '$Version'" }
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path "$stage\desktop", "$stage\service" | Out-Null
 

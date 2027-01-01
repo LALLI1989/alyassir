@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { Client } = require("pg");
 const { APP_ROLE, migrate } = require("@alyassir/db");
+const { APP_VERSION } = require("@alyassir/shared");
 const { createApp } = require("../dist/app.js");
 const { bootstrapData, hasManager } = require("../dist/setup/common.js");
 
@@ -91,7 +92,7 @@ if (!hasClaims) {
 async function call(method, path, body) {
   const res = await fetch(base + path, {
     method,
-    headers: { "content-type": "application/json", "x-alyassir-client-version": "0.1.0", "x-alyassir-device": "DEMO", "x-alyassir-user-active": "1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { "content-type": "application/json", "x-alyassir-client-version": APP_VERSION, "x-alyassir-device": "DEMO", "x-alyassir-user-active": "1", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const data = await res.json().catch(() => null);

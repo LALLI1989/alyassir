@@ -2,19 +2,20 @@
 import { X509Certificate, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
-import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import type { TLSSocket } from "node:tls";
 import { Client } from "pg";
 import { APP_ROLE, readMigrations } from "@alyassir/db";
 import { normalizeBackupCode } from "@alyassir/domain";
-import { PASSWORD_MIN_LENGTH, USERNAME_PATTERN, type Language } from "@alyassir/shared";
+import { MANAGER_PASSWORD_MIN_LENGTH, USERNAME_PATTERN, type Language } from "@alyassir/shared";
 import { hashPassword, newRecoveryCode } from "../auth/passwords";
 import { LockedFileError, isLockedFile, unlockFile } from "../backups/lock";
 import { sha256File } from "../backups/pg";
 import type { SetupLog } from "./log";
 import { SetupError } from "./steps";
-import { powershell, restrictAcl, run, waitFor } from "./windows";
+import { grantAcl, powershell, restrictAcl, run, serviceSid, waitFor, type Grant } from "./windows";
+
+export { lanUrls } from "../system/addresses";
 
 export const PG_PORT = 5433;
 export const PG_SERVICE = "AlyassirPostgres";
@@ -80,6 +81,7 @@ export interface Bootstrap {
 
 export function paths(appDir: string, dataDir: string) {
   return {
+    dataDir,
     pgBin: join(appDir, "pgsql", "bin"),
     nodeExe: join(appDir, "server", "node.exe"),
     mainJs: join(appDir, "server", "dist", "main.js"),
@@ -102,6 +104,46 @@ export function paths(appDir: string, dataDir: string) {
   };
 }
 
+/** The server runs with its own Windows account (owner decision 01/01/2027): it gets these folders, nothing else. */
+const SERVER_SID = serviceSid(API_SERVICE);
+const serverGets = (rights: Grant["rights"]): Grant[] => [{ sid: SERVER_SID, rights }];
+
+/**
+ * The folders of the server, closed to the ordinary users of Windows. The server reads its certificate and its
+ * service file, writes its secrets (the code of the backups), its backups and its logs. The database files
+ * belong to the database service alone.
+ */
+export function protectFolders(log: SetupLog, p: ReturnType<typeof paths>): void {
+  restrictAcl(log, p.secretDir, serverGets("M"));
+  restrictAcl(log, p.backupDir, serverGets("M"));
+  restrictAcl(log, p.certDir, serverGets("RX"));
+  restrictAcl(log, p.serviceDir, serverGets("RX"));
+  grantAcl(log, p.logDir, { sid: SERVER_SID, rights: "M" });
+}
+
+/** The folder Google Drive uploads, chosen by the manager: the server must write there, the others keep their rights. */
+export function openBackupFolder(log: SetupLog, dir: string): void {
+  if (!dir || !existsSync(dir)) {
+    log.info(`Backup folder not found, no rights given: ${dir}`);
+    return;
+  }
+  // A folder that refuses (a network disk...) must not stop the setup: the program shows it on the backups page.
+  if (!grantAcl(log, dir, { sid: SERVER_SID, rights: "M" }, { allowFail: true })) log.info(`No rights could be given in ${dir}`);
+}
+
+/**
+ * Lets the other computers of the agency reach the server. Windows calls a new network "public" by itself (a
+ * new router is enough): there, only the computers of the same local network come in (owner decision
+ * 01/01/2027); on a "private" network, as before. Both rules carry one name, and only what is missing is added.
+ */
+export function openFirewall(log: SetupLog, rule: string, port: number, o: { allowFail?: boolean } = {}): void {
+  for (const [profiles, from] of [["private", []], ["public,domain", ["remoteip=localsubnet"]]] as const) {
+    if (run(log, "netsh.exe", ["advfirewall", "firewall", "show", "rule", `name=${rule}`, `profile=${profiles}`], { allowFail: true }).status === 0) continue;
+    run(log, "netsh.exe", ["advfirewall", "firewall", "add", "rule", `name=${rule}`, "dir=in", "action=allow", "protocol=TCP",
+      `localport=${port}`, `profile=${profiles}`, ...from, "enable=yes"], { code: "E_FIREWALL", allowFail: o.allowFail });
+  }
+}
+
 export function firewallRuleName(port: number): string {
   return `Alyassir Server (TCP ${port})`;
 }
@@ -121,7 +163,7 @@ export function readSecrets(file: string): Secrets {
 
 export function writeSecrets(log: SetupLog, file: string, secrets: Secrets, secretDir: string): void {
   writeFileSync(file, JSON.stringify(secrets, null, 2));
-  restrictAcl(log, secretDir);
+  restrictAcl(log, secretDir, serverGets("M"));
 }
 
 /**
@@ -154,7 +196,7 @@ export function readBootstrap(file: string, log?: SetupLog, o: { restore?: boole
   if (!o.restore) {
     if (!b.agencyName || b.agencyName.length > 150) throw new SetupError("E_BOOTSTRAP_AGENCY", "Agency name missing or too long");
     if (!USERNAME_PATTERN.test(b.managerUsername)) throw new SetupError("E_BOOTSTRAP_USERNAME", "Invalid manager username");
-    if (b.managerPassword.length < PASSWORD_MIN_LENGTH) throw new SetupError("E_BOOTSTRAP_PASSWORD", "Manager password too short");
+    if (b.managerPassword.length < MANAGER_PASSWORD_MIN_LENGTH) throw new SetupError("E_BOOTSTRAP_PASSWORD", "Manager password too short");
   }
   if (!b.backupDir || !existsSync(b.backupDir) || !statSync(b.backupDir).isDirectory()) {
     throw new SetupError("E_BOOTSTRAP_BACKUP_DIR", "Backup folder does not exist");
@@ -254,24 +296,6 @@ log_rotation_age = 1d
 log_timezone = 'UTC'
 timezone = 'UTC'
 `;
-
-/**
- * Addresses for the other computers. The computer's name comes first: it does not change when the
- * router gives the server a new number after a restart (review 02/11/2026). The certificate is
- * checked by its fingerprint, so the name works with the same certificate.
- */
-export function lanUrls(port: number, name: string = hostname()): string[] {
-  const urls: string[] = [];
-  const host = name.trim();
-  if (/^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(host)) urls.push(`https://${host}:${port}`);
-  for (const list of Object.values(networkInterfaces())) {
-    for (const ni of list ?? []) {
-      if (ni.family !== "IPv4" || ni.internal || ni.address.startsWith("169.254.")) continue;
-      urls.push(`https://${ni.address}:${port}`);
-    }
-  }
-  return urls;
-}
 
 /** On the server computer itself: always the same address, whatever the network. */
 export function localUrl(port: number): string {

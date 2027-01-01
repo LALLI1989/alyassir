@@ -80,8 +80,37 @@ describe("lock after 5 wrong passwords (15 minutes)", () => {
   it("unlocks by itself after 15 minutes", async () => {
     await createEmployee(t, managerToken, "waiter", "right-pass");
     for (let i = 0; i < 5; i++) await t.call("POST", "/api/auth/login", { body: { username: "waiter", password: "wrong" } });
-    await ownerQuery(t.db, "UPDATE users SET locked_until = now() - interval '1 second' WHERE username = 'waiter'");
+    await ownerQuery(t.db, "UPDATE login_locks SET locked_until = now() - interval '1 second' WHERE user_id = (SELECT id FROM users WHERE username = 'waiter')");
     await t.login("waiter", "right-pass");
+  });
+
+  // Owner decision 01/01/2027: nobody can lock the manager out from another computer.
+  it("counts per computer: wrong passwords on one computer never lock the account on another", async () => {
+    const from = (remoteAddress: string, password: string, device = "PC-TEST") =>
+      t.call("POST", "/api/auth/login", { body: { username: MANAGER.username, password }, remoteAddress, headers: { "x-alyassir-device": device } });
+    for (let i = 1; i <= 4; i++) expect((await from("192.168.1.66", "wrong")).body.code).toBe("INVALID_CREDENTIALS");
+    expect((await from("192.168.1.66", "wrong")).body.code).toBe("ACCOUNT_LOCKED");
+    // Another name for the same computer changes nothing.
+    expect((await from("192.168.1.66", MANAGER.password, "PC-OTHER")).body.code).toBe("ACCOUNT_LOCKED");
+    const own = await from("192.168.1.10", MANAGER.password);
+    expect(own.status).toBe(200);
+    // A good sign-in here does not open the other computer.
+    expect((await from("192.168.1.66", MANAGER.password)).body.code).toBe("ACCOUNT_LOCKED");
+    const list = await t.call("GET", "/api/users", { token: own.body.accessToken });
+    const me = list.body.find((u: { username: string }) => u.username === MANAGER.username);
+    expect(me.lockedUntil).not.toBeNull();
+    const unlocked = await t.call("POST", `/api/users/${me.id}/unlock`, { token: own.body.accessToken });
+    expect(unlocked.body.lockedUntil).toBeNull();
+    expect((await from("192.168.1.66", MANAGER.password)).status).toBe(200);
+  });
+
+  it("a signed-in computer learns every address of the server (01/01/2027)", async () => {
+    const s = await t.login(MANAGER.username, MANAGER.password);
+    expect((await t.call("GET", "/api/system/addresses")).status).toBe(401);
+    const { status, body } = await t.call("GET", "/api/system/addresses", { token: s.accessToken });
+    expect(status).toBe(200);
+    expect(body.urls.length).toBeGreaterThan(0);
+    for (const url of body.urls) expect(url).toMatch(/^https:\/\/[A-Za-z0-9.-]+:\d+$/);
   });
 
   it("records failed sign-ins and the lock in the audit log", async () => {
@@ -179,6 +208,15 @@ describe("own password and language", () => {
     const old = await t.call("POST", "/api/auth/login", { body: { username: "pwuser", password: "first-pass" } });
     expect(old.body.code).toBe("INVALID_CREDENTIALS");
     await t.login("pwuser", "second-pass");
+  });
+
+  it("the manager's next password has at least 10 characters (01/01/2027); the one he has keeps working", async () => {
+    await ownerQuery(t.db, "UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE username = 'pwuser') WHERE role = 'manager'");
+    const s = await t.login(MANAGER.username, "second-pass");
+    const change = (newPassword: string) => t.call("POST", "/api/me/password", { token: s.accessToken, body: { currentPassword: "second-pass", newPassword } });
+    expect(await change("123456789")).toMatchObject({ status: 400, body: { code: "VALIDATION", fields: { newPassword: "manager_password_too_short" } } });
+    expect((await change(MANAGER.password)).status).toBe(204);
+    await t.login(MANAGER.username, MANAGER.password);
   });
 
   it("a new employee has no language until they choose one", async () => {

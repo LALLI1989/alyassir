@@ -157,6 +157,11 @@ export interface ClockDto {
   since: string | null;
 }
 
+/** Where the other computers can reach the server: its name, then its numbers on the network. */
+export interface ServerAddressesDto {
+  urls: string[];
+}
+
 export interface SystemInfoDto {
   app: "alyassir";
   serverVersion: string;

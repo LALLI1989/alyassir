@@ -6,6 +6,8 @@ export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
 /** Minimum password length (owner decision 27/10/2026). */
 export const PASSWORD_MIN_LENGTH = 6;
+/** The manager has every right: his next password is longer (owner decision 01/01/2027). The one he has keeps working. */
+export const MANAGER_PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 
 /** Access token lifetime (SPEC 3.2). */

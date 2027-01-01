@@ -9,7 +9,7 @@
  * The screen never sends a path: it sends an id from the list, checked against the list again.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { isExpired, isLockedName, parseBackupFileName } from "@alyassir/domain";
 import type { BackupFileDto, BackupKindCode } from "@alyassir/shared";
 import { sha256File } from "./pg";
@@ -107,6 +107,21 @@ export function cleanOld(files: BackupFile[], today: string): string[] {
       removed.push(f.name);
     }
   }
+  return removed;
+}
+
+/** The backups taken before the last updates that stay on the server (owner decision 01/01/2027). */
+export const PRE_UPDATE_KEEP = 5;
+
+/**
+ * After a successful update: only the newest backups taken before an update stay, and always `current`, the
+ * one of this update (the clock may have been wrong before). Returns the names removed.
+ */
+export function prunePreUpdate(internalDir: string, current: string | null): string[] {
+  const names = readdirSync(internalDir).filter((n) => PRE_UPDATE.test(n)).sort().reverse();
+  const old = names.filter((n) => !current || n !== basename(current));
+  const removed = old.slice(current ? PRE_UPDATE_KEEP - 1 : PRE_UPDATE_KEEP);
+  for (const n of removed) removeBackup(join(internalDir, n));
   return removed;
 }
 

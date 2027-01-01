@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { X509Certificate } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { APP_VERSION } from "@alyassir/shared";
 import { createApp } from "../src/app";
 import { ConfigError, loadConfig } from "../src/config";
 import { JWT_SECRET } from "./harness";
@@ -27,7 +28,7 @@ describe("GET /api/health", () => {
     const res = await app.inject({ method: "GET", url: "/api/health" });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body).toMatchObject({ app: "alyassir", status: "ok", database: "ok", version: "0.1.0" });
+    expect(body).toMatchObject({ app: "alyassir", status: "ok", database: "ok", version: APP_VERSION });
     expect(Number.isNaN(Date.parse(body.serverTime))).toBe(false);
   });
 });

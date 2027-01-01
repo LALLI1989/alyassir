@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrate } from "@alyassir/db";
+import { prunePreUpdate } from "../backups/files";
 import { loadDump, sha256File, writeFingerprint } from "../backups/pg";
 import type { BackupConfig } from "../config";
 import { SERVER_VERSION } from "../version";
@@ -20,13 +21,17 @@ import {
   certFingerprint,
   dbUrl,
   ensureAppRole,
+  firewallRuleName,
   hasManager,
   lanUrls,
   localUrl,
   logPostgresDiagnostics,
   logServiceTail,
+  openBackupFolder,
+  openFirewall,
   paths,
   pgReady,
+  protectFolders,
   readBootstrap,
   readSecrets,
   readWinswEnv,
@@ -45,8 +50,8 @@ import {
 } from "./common";
 import { SetupLog } from "./log";
 import { SetupError, runSteps, type Step } from "./steps";
-import { clearMarker, readMarker, startedPath, writeMarker, type UpdateMarker } from "./update-marker";
-import { restrictAcl, run, serviceStatus, startService, stopService, waitFor } from "./windows";
+import { clearMarker, forgetStarted, readMarker, writeMarker, type UpdateMarker } from "./update-marker";
+import { ownAccount, run, serviceAccount, serviceStatus, setServiceAccount, startService, stopService, waitFor } from "./windows";
 
 export interface UpgradeOptions {
   appDir: string;
@@ -113,7 +118,7 @@ export async function usedSince(ownerUrl: string, backupAt: string | undefined):
  * `sameRun`: the update that made the backup is still running (nobody could work since).
  * Returns false when the database was kept because somebody worked on it since.
  */
-export async function undoChanges(log: SetupLog, appDir: string, p: { winswXml: string }, cfg: BackupConfig, sameRun = false): Promise<boolean> {
+export async function undoChanges(log: SetupLog, appDir: string, p: { winswXml: string; dataDir: string }, cfg: BackupConfig, sameRun = false): Promise<boolean> {
   const marker = readMarker(appDir);
   if (!marker) return true;
   let left: UpdateMarker = marker;
@@ -135,10 +140,12 @@ export async function undoChanges(log: SetupLog, appDir: string, p: { winswXml: 
   }
   if (left.service === "changing") {
     if (existsSync(`${p.winswXml}.previous`)) writeFileSync(p.winswXml, readFileSync(`${p.winswXml}.previous`));
-    writeMarker(appDir, { ...left, service: undefined });
+    // The program before may need the rights it had (the versions before 1.0.0 ran as the whole computer).
+    if (left.account) setServiceAccount(log, API_SERVICE, left.account);
+    writeMarker(appDir, { ...left, service: undefined, account: undefined });
   }
   // The new program did not make it, even if it started for a moment.
-  rmSync(startedPath(appDir), { force: true });
+  forgetStarted(appDir, p.dataDir);
   return true;
 }
 
@@ -203,6 +210,7 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
   let bootstrap: Bootstrap | null = null;
   let fingerprint = "";
   const cfg = databaseTools(p, secrets);
+  let preUpdate = "";
   // What the marker knows: from a cut update (its backup), then from this one.
   const mark = (change: UpdateMarker) => writeMarker(o.appDir, { ...readMarker(o.appDir), ...change });
 
@@ -243,7 +251,7 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
       run: async () => {
         // Automatic full backup before any migration (SPEC 6.3).
         mkdirSync(p.backupDir, { recursive: true });
-        restrictAcl(log, p.backupDir);
+        protectFolders(log, p);
         const backupAt = new Date().toISOString();
         const backupFile = join(p.backupDir, `pre-update-${stamp()}.dump`);
         const env = { ...process.env, PGPASSWORD: secrets.pgSuperPassword };
@@ -256,6 +264,7 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
         run(log, join(p.pgBin, "pg_restore.exe"), ["--list", backupFile], { code: "E_BACKUP" });
         const hash = await sha256File(backupFile);
         writeFingerprint(backupFile, hash);
+        preUpdate = backupFile;
         mark({ backup: backupFile, backupAt });
         log.info(`Backup OK: ${backupFile} sha256=${hash}`);
       },
@@ -296,12 +305,10 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
     {
       name: "service-config",
       code: "E_SERVICE_INSTALL",
-      run: () => {
+      run: async () => {
         const previous = existsSync(p.winswXml) ? readFileSync(p.winswXml, "utf8") : "";
-        if (previous) {
-          writeFileSync(`${p.winswXml}.previous`, previous);
-          mark({ service: "changing" });
-        }
+        if (previous) writeFileSync(`${p.winswXml}.previous`, previous);
+        mark({ service: "changing", account: serviceAccount(log, API_SERVICE) || undefined });
         writeFileSync(p.winswXml, winswXml({
           nodeExe: p.nodeExe,
           mainJs: p.mainJs,
@@ -318,8 +325,11 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
             secretsFile: p.secretsFile,
           }),
         }));
-        restrictAcl(log, p.serviceDir);
-        run(log, p.winswExe, ["refresh"], { allowFail: true });
+        protectFolders(log, p);
+        const agency = await withClient(ownerUrl, (c) => c.query<{ dir: string }>("SELECT backup_dir AS dir FROM agency_settings WHERE id = 1"));
+        openBackupFolder(log, agency.rows[0]?.dir ?? "");
+        // Since 1.0.0 the server no longer runs as the whole computer (LocalSystem), but with its own account.
+        setServiceAccount(log, API_SERVICE, ownAccount(API_SERVICE));
       },
       // Undone with the database (undoChanges).
     },
@@ -339,6 +349,13 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
       undo: () => stopService(log, API_SERVICE),
     },
     {
+      // A new router makes Windows call the network "public": the other computers must still come in. Only adds
+      // what is missing, so going back to the program before needs nothing.
+      name: "firewall",
+      code: "E_FIREWALL",
+      run: () => openFirewall(log, state.firewallRule || firewallRuleName(state.port), state.port, { allowFail: true }),
+    },
+    {
       name: "state",
       code: "E_STATE",
       run: () => {
@@ -353,7 +370,15 @@ export async function upgrade(o: UpgradeOptions): Promise<SetupResult> {
     : { ok: false, errorCode: outcome.errorCode, failedStep: outcome.failedStep, message: outcome.message };
   writeResult(log, o.resultFile, result);
   // Last: from here the new program is the good one, whatever happens to setup.
-  if (outcome.ok) clearMarker(o.appDir);
+  if (outcome.ok) {
+    clearMarker(o.appDir, state.dataDir);
+    try {
+      const removed = prunePreUpdate(p.backupDir, preUpdate);
+      if (removed.length) log.info(`Old backups from before earlier updates removed: ${removed.join(", ")}`);
+    } catch (error) {
+      log.info(`Old backups not removed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   return result;
 }
 

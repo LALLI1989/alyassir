@@ -94,15 +94,15 @@ export function isValidIdNumber(type: IdType, value: string): boolean {
 /** Phone: separators removed; a Moroccan +212 number is written the usual way (06...). */
 export function normalizePhone(value: string): string {
   const compact = value.replace(/[\s.\-()]/g, "");
-  if (/^(\+|00)212[5-7]\d{8}$/.test(compact)) return `0${compact.slice(compact.startsWith("+") ? 4 : 5)}`;
+  if (/^(\+|00)212[5-8]\d{8}$/.test(compact)) return `0${compact.slice(compact.startsWith("+") ? 4 : 5)}`;
   if (compact.startsWith("00")) return `+${compact.slice(2)}`;
   return compact;
 }
 
-/** Moroccan numbers (05, 06, 07 + 8 digits), or an international number for foreign clients. */
+/** Moroccan numbers (05, 06, 07, 08 + 8 digits; 08 since 01/01/2027), or an international number for foreign clients. */
 export function isValidPhone(value: string): boolean {
   const p = normalizePhone(value);
-  return /^0[5-7]\d{8}$/.test(p) || /^\+\d{8,15}$/.test(p);
+  return /^0[5-8]\d{8}$/.test(p) || /^\+\d{8,15}$/.test(p);
 }
 
 /** Plate for comparison: dashes and spaces removed, capital letters (SPEC 9.2). */

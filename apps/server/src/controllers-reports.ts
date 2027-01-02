@@ -5,6 +5,7 @@ import { AllowedWhenClockDoubtful } from "./clock/clock.guard";
 import { Authenticated, RequirePermission } from "./common/access";
 import { CurrentUser, type AuthUser } from "./common/context";
 import { ApiException } from "./common/errors";
+import { LongTask } from "./common/long-task";
 import { parse } from "./common/zod";
 import { DashboardService } from "./reports/dashboard.service";
 import { ReportsService } from "./reports/reports.service";
@@ -40,6 +41,7 @@ class ReportsController {
 
   /** Each report also needs the permission of its module (checked by the service). */
   @RequirePermission("reports.view")
+  @LongTask("report")
   @HttpCode(200)
   @Post(":code")
   run(@Param("code") code: string, @Body() body: unknown, @CurrentUser() user: AuthUser) {
@@ -48,6 +50,7 @@ class ReportsController {
 
   /** Saving a report as a file needs "export" (PDF is printed from the screen, under the same rule). */
   @RequirePermission("export")
+  @LongTask("report")
   @HttpCode(200)
   @Post(":code/excel")
   excel(@Param("code") code: string, @Body() body: unknown, @CurrentUser() user: AuthUser) {

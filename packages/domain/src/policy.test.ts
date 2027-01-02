@@ -184,7 +184,10 @@ describe("input formats (SPEC 9)", () => {
   it("checks phone numbers", () => {
     expect(isValidPhone("06 12 34 56 78")).toBe(true);
     expect(normalizePhone("+212 6 12 34 56 78")).toBe("0612345678");
-    expect(isValidPhone("0812345678")).toBe(false);
+    // 08 numbers since 01/01/2027.
+    expect(isValidPhone("08 08 12 34 56")).toBe(true);
+    expect(normalizePhone("+212 808 12 34 56")).toBe("0808123456");
+    expect(isValidPhone("0912345678")).toBe(false);
     expect(isValidPhone("+33 6 12 34 56 78")).toBe(true);
   });
   it("reads amounts as integer cents", () => {

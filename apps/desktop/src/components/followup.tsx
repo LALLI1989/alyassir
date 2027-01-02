@@ -34,6 +34,15 @@ import { openAttr } from "../lib/windows";
 
 // ---------------------------------------------------------------- WhatsApp (SPEC 18.4)
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 type TemplateCode = (typeof TEMPLATE_CODES)[number];
 
 /**
@@ -70,9 +79,12 @@ function WhatsappDialog({ clientId, policyId, template: initial, toResponsible, 
   const codes = TEMPLATE_CODES.filter((c) => (c === "responsible") === toResponsible);
   const [language, setLanguage] = useState<"ar" | "fr">(i18n.language === "fr" ? "fr" : "ar");
   const [done, setDone] = useState<WhatsappLinkDto | null>(null);
+  // A message too long for a link is pasted by hand in the conversation (owner decision 01/01/2027).
+  const [copied, setCopied] = useState(false);
   const run = useMutation({
     mutationFn: () => api<WhatsappLinkDto>("POST", "/api/contacts/whatsapp", { clientId, policyId, template, language, toResponsible }),
     onSuccess: async (link) => {
+      setCopied(link.paste && (await copyText(link.text)));
       setDone(link);
       await queries.invalidateQueries({ queryKey: ["contacts", clientId] });
       await adapter.openWhatsapp(link.url);
@@ -105,6 +117,12 @@ function WhatsappDialog({ clientId, policyId, template: initial, toResponsible, 
             {t("followup.whatsappOpened")}
             <bdi dir="ltr">{`+${done.phone}`}</bdi>
           </p>
+          {done.paste && (
+            <div className="mt-2 grid justify-items-start gap-2" data-testid="whatsapp-paste">
+              <p className="font-medium">{t(copied ? "followup.whatsappPaste" : "followup.whatsappPasteByHand")}</p>
+              <Button type="button" size="sm" variant="outline" onClick={async () => setCopied(await copyText(done.text))}>{t(copied ? "followup.whatsappCopied" : "followup.whatsappCopy")}</Button>
+            </div>
+          )}
         </Alert>
       )}
       {error && <ErrorMessage error={error} />}

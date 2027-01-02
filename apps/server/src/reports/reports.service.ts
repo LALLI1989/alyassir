@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { asc, eq, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { schema } from "@alyassir/db";
 import { businessDay, canSeeSafeAndBank, periodRange } from "@alyassir/domain";
 import {
@@ -39,6 +39,9 @@ export class ReportsService {
     const vault = canSeeSafeAndBank({ role: user.role, isSupervisor: user.isSupervisor, granted: user.permissions });
     return { can, vault, drawer: vault || can("drawer_balance.view"), manager: user.role === "manager" };
   }
+
+  /** The most rows shown (tests use fewer). */
+  maxRows = REPORT_MAX_ROWS;
 
   private def(user: AuthUser, code: string): ReportDef {
     const def = REPORTS.find((r) => r.code === code);
@@ -87,9 +90,10 @@ export class ReportsService {
     const today = businessDay(new Date());
     const period = periodRange("month", today);
     const full = { ...req, from: req.from ?? period.from, to: req.to ?? period.to };
-    const res = await this.database.db.execute<Row>(def.query({ req: full, seen: this.visibility(user), today, limit: REPORT_MAX_ROWS + 1 }));
-    const truncated = res.rows.length > REPORT_MAX_ROWS;
-    const raw = truncated ? res.rows.slice(0, REPORT_MAX_ROWS) : res.rows;
+    const input = { req: full, seen: this.visibility(user), today };
+    const res = await this.database.db.execute<Row>(def.query({ ...input, limit: this.maxRows + 1 }));
+    const truncated = res.rows.length > this.maxRows;
+    const raw = truncated ? res.rows.slice(0, this.maxRows) : res.rows;
 
     const rows = raw.map((r) => {
       const out: ReportDto["rows"][number] = {};
@@ -103,19 +107,42 @@ export class ReportsService {
       }
       return out;
     });
-    const totals: Record<string, number> = {};
-    for (const c of def.columns.filter((x) => (typeof x.total === "function" ? x.total(full) : x.total))) totals[c.key] = rows.reduce((n, r) => n + (typeof r[c.key] === "number" ? (r[c.key] as number) : 0), 0);
+    const summed = def.columns.filter((x) => (typeof x.total === "function" ? x.total(full) : x.total)).map((c) => c.key);
+    const by = def.summary?.by;
+    // Too long for the screen: the database counts every row, so the totals stay true (owner decision 01/01/2027).
+    const whole = truncated
+      ? await this.whole(def.query({ ...input, limit: null }), summed, by)
+      : {
+          rows: rows.length,
+          totals: Object.fromEntries(summed.map((key) => [key, rows.reduce((n, r) => n + (typeof r[key] === "number" ? (r[key] as number) : 0), 0)])),
+          counts: by ? raw.reduce<Record<string, number>>((n, r) => ({ ...n, [String(r[by])]: (n[String(r[by])] ?? 0) + 1 }), {}) : {},
+        };
 
     return {
       code: def.code,
       title: tr(lang, `reports.titles.${def.code}`),
       subtitle: await this.subtitle(def, full, lang),
-      summary: def.summary ? def.summary(raw, lang, full) : null,
+      summary: def.summary ? def.summary.line((value) => whole.counts[value] ?? 0, lang, full) : null,
       columns: def.columns.map((c) => ({ key: c.key, label: tr(lang, `reports.columns.${c.key}`), type: c.type })),
       rows,
-      totals,
+      totals: whole.totals,
       truncated,
+      rowCount: whole.rows,
       generatedAt: new Date().toISOString(),
+    };
+  }
+
+  /** Totals, and rows per value of `by`, over every row of a report. The keys come from definitions.ts. */
+  private async whole(query: SQL, summed: string[], by: string | undefined): Promise<{ rows: number; totals: Record<string, number>; counts: Record<string, number> }> {
+    const db = this.database.db;
+    const name = (key: string) => sql.raw(`"${key}"`);
+    const sums = summed.map((key) => sql`, coalesce(sum(q.${name(key)}), 0) AS ${name(key)}`);
+    const [line] = (await db.execute<Row>(sql`SELECT count(*) AS "#" ${sql.join(sums, sql``)} FROM (${query}) q`)).rows;
+    const groups = by ? (await db.execute<{ value: string; n: string }>(sql`SELECT q.${name(by)}::text AS value, count(*) AS n FROM (${query}) q GROUP BY 1`)).rows : [];
+    return {
+      rows: Number(line?.["#"] ?? 0),
+      totals: Object.fromEntries(summed.map((key) => [key, Number(line?.[key] ?? 0)])),
+      counts: Object.fromEntries(groups.map((g) => [g.value, Number(g.n)])),
     };
   }
 

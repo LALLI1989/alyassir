@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { schema, type Db } from "@alyassir/db";
 import { addDays, isoWeekday, localClock, normalizeGatewayUrl, toSmsNumber } from "@alyassir/domain";
-import { smsParts, type SmsDto, type SmsMode, type SmsSettingsDto, type SmsSettingsInput, type SmsState } from "@alyassir/shared";
+import { smsParts, type SmsDto, type SmsMode, type SmsResendDto, type SmsSettingsDto, type SmsSettingsInput, type SmsState } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import { ClockService } from "../clock/clock.service";
 import type { AuthUser, RequestContext } from "../common/context";
@@ -12,7 +12,7 @@ import { DatabaseService, type DbOrTx } from "../database.service";
 import { MessagesService } from "../messages/messages.service";
 import { messageManager } from "../money/payments.service";
 import { RealtimeService } from "../realtime/realtime.service";
-import { ContactsService, type ComposeInput } from "./contacts.service";
+import { ContactsService, type Composed, type ComposeInput } from "./contacts.service";
 import { GatewayError, gatewaySend, gatewayStatus, smsCloudUrl, type GatewayConfig } from "./sms-gateway";
 
 export const SMS_AUTO_JOB = "sms_auto";
@@ -23,6 +23,10 @@ const POLL_DAYS = 3;
 const POLL_BATCH = 20;
 /** Through the cloud, a message the phone has not taken after an hour: the manager is told (once a day). */
 const OFFLINE_AFTER_MS = 3_600_000;
+
+/** "Send the failed ones again" (owner decision 01/01/2027): those of the last days, this many at a time. */
+const RESEND_DAYS = 7;
+const RESEND_MAX = 200;
 
 const RANK: Record<SmsState, number> = { pending: 0, processed: 1, sent: 2, delivered: 3, failed: 3 };
 
@@ -37,6 +41,7 @@ function smsQuery(db: Db) {
       clientName: sql<string | null>`CASE WHEN ${schema.clients.kind} = 'company' AND ${schema.clients.companyName} IS NOT NULL THEN ${schema.clients.companyName} ELSE ${schema.clients.fullName} END`,
       policyNumber: schema.policies.policyNumber,
       by: schema.users.displayName,
+      resent: sql<boolean>`EXISTS (SELECT 1 FROM sms_messages again WHERE again.resend_of = ${m.id})`,
     })
     .from(m)
     .leftJoin(schema.clients, eq(schema.clients.id, m.clientId))
@@ -53,7 +58,7 @@ export interface AutoRun {
   failed: number;
 }
 
-/** The id the phone keeps for an automatic reminder: the same key always gives the same id. */
+/** The id the phone keeps for an automatic reminder, or for a failed message sent again: the same key always gives the same id. */
 export function autoMessageId(key: string): string {
   const h = createHash("sha256").update(`sms:${key}`).digest("hex");
   const variant = ((parseInt(h.charAt(16), 16) & 3) | 8).toString(16);
@@ -178,15 +183,45 @@ export class SmsService {
     return n;
   }
 
+  /** What the screen says when the phone (or the cloud) does not take a message. */
+  private problem(cfg: GatewayConfig, e: GatewayError): ApiException {
+    this.logger.warn(`phone (${cfg.channel}): ${e.message}`);
+    const code = e.kind === "refused" ? "SMS_PHONE_REFUSED" : cfg.channel === "cloud" ? "SMS_CLOUD_UNREACHABLE" : "SMS_PHONE_UNREACHABLE";
+    return new ApiException(code, { detail: e.message });
+  }
+
   private async handOver(cfg: GatewayConfig, message: { id: string; phone: string; text: string }): Promise<{ state: SmsState; error: string | null }> {
     try {
       return await gatewaySend(cfg, message);
     } catch (e) {
-      if (!(e instanceof GatewayError)) throw e;
-      this.logger.warn(`phone (${cfg.channel}): ${e.message}`);
-      const code = e.kind === "refused" ? "SMS_PHONE_REFUSED" : cfg.channel === "cloud" ? "SMS_CLOUD_UNREACHABLE" : "SMS_PHONE_UNREACHABLE";
-      throw new ApiException(code, { detail: e.message });
+      throw e instanceof GatewayError ? this.problem(cfg, e) : e;
     }
+  }
+
+  /** One message the phone took (or refused): a line in the client's contact log, and the message itself. */
+  private async write(
+    m: Composed,
+    sms: { id: string; phone: string; channel: SmsMode; origin: "manual" | "auto"; createdBy: string | null; autoKey?: string; resendOf?: string },
+    result: { state: SmsState; error: string | null },
+  ): Promise<void> {
+    await this.database.db.transaction(async (tx) => {
+      const [log] = await tx
+        .insert(schema.contactLogs)
+        .values({ clientId: m.client.id, policyId: m.policyId, kind: "sms", templateCode: m.templateCode, language: m.language, note: m.note, createdBy: sms.createdBy })
+        .returning({ id: schema.contactLogs.id });
+      await tx.insert(schema.smsMessages).values({
+        ...sms,
+        clientId: m.client.id,
+        policyId: m.policyId,
+        contactLogId: log?.id ?? null,
+        body: m.text,
+        parts: smsParts(m.text),
+        templateCode: m.templateCode,
+        language: m.language,
+        state: result.state,
+        error: result.error,
+      });
+    });
   }
 
   /** By hand: the message of a template, handed to the phone, then written in the client's contact log. */
@@ -198,30 +233,96 @@ export class SmsService {
     const phone = this.number(m.phone);
     const id = randomUUID();
     const result = await this.handOver(cfg, { id, phone, text: m.text });
-    await db.transaction(async (tx) => {
-      const [log] = await tx
-        .insert(schema.contactLogs)
-        .values({ clientId: m.client.id, policyId: m.policyId, kind: "sms", templateCode: m.templateCode, language: m.language, note: m.note, createdBy: user.id })
-        .returning({ id: schema.contactLogs.id });
-      await tx.insert(schema.smsMessages).values({
-        id,
-        clientId: m.client.id,
-        policyId: m.policyId,
-        contactLogId: log?.id ?? null,
-        phone,
-        body: m.text,
-        parts: smsParts(m.text),
-        templateCode: m.templateCode,
-        language: m.language,
-        origin: "manual",
-        channel: cfg.channel,
-        state: result.state,
-        error: result.error,
-        createdBy: user.id,
-      });
-    });
+    await this.write(m, { id, phone, channel: cfg.channel, origin: "manual", createdBy: user.id }, result);
     this.realtime.notifyAll("contacts");
     return this.get(id);
+  }
+
+  /**
+   * The failed messages worth sending again: of the last days, to a client (not a test), to a number that can
+   * receive an SMS today, with nothing sent since about the same thing, and still useful (the policy is not
+   * renewed, the instalment or the debt is not paid).
+   */
+  private async failedToResend(now = new Date()) {
+    const res = await this.database.db.execute<{ id: string; client_id: string; policy_id: string | null; template: ComposeInput["template"]; language: "ar" | "fr"; auto_key: string | null; phone: string | null }>(sql`
+      SELECT m.id, m.client_id, m.policy_id, m.template_code AS template, m.language, m.auto_key,
+        CASE WHEN m.template_code = 'responsible' THEN rc.phone ELSE c.phone END AS phone
+      FROM sms_messages m JOIN clients c ON c.id = m.client_id
+      LEFT JOIN policies p ON p.id = m.policy_id LEFT JOIN clients rc ON rc.id = p.responsible_client_id
+      WHERE m.state = 'failed' AND m.origin <> 'test' AND m.created_at > ${new Date(now.getTime() - RESEND_DAYS * 86_400_000)}
+        AND NOT EXISTS (SELECT 1 FROM sms_messages again WHERE again.resend_of = m.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM sms_messages later
+          WHERE later.client_id = m.client_id AND later.policy_id IS NOT DISTINCT FROM m.policy_id AND later.template_code = m.template_code
+            AND later.created_at > m.created_at AND later.resend_of IS NULL AND (later.auto_key IS NULL OR m.auto_key IS NULL))
+        AND CASE m.template_code
+          WHEN 'renewal' THEN NOT EXISTS (SELECT 1 FROM policy_periods n WHERE n.policy_id = m.policy_id AND n.created_at > m.created_at)
+            AND NOT EXISTS (SELECT 1 FROM policies r WHERE r.replaces_policy_id = m.policy_id)
+          WHEN 'instalment' THEN EXISTS (
+            SELECT 1 FROM installments i WHERE i.policy_id = m.policy_id AND i.status IN ('pending', 'partial') AND (m.auto_key IS NULL OR m.auto_key = 'instalment:' || i.id))
+          ELSE EXISTS (SELECT 1 FROM installments i JOIN policies ip ON ip.id = i.policy_id WHERE ip.client_id = m.client_id AND (m.policy_id IS NULL OR ip.id = m.policy_id) AND i.status IN ('pending', 'partial'))
+            OR EXISTS (SELECT 1 FROM debts d WHERE d.client_id = m.client_id AND (m.policy_id IS NULL OR d.policy_id = m.policy_id) AND d.status = 'open')
+        END
+      ORDER BY m.created_at, m.id LIMIT ${RESEND_MAX}`);
+    return res.rows.flatMap((r) => {
+      const phone = toSmsNumber(r.phone ?? "");
+      return phone === null || phone === "landline" ? [] : [{ ...r, phone }];
+    });
+  }
+
+  /** How many messages the button would send. */
+  async resendable(): Promise<{ count: number }> {
+    return { count: (await this.failedToResend()).length };
+  }
+
+  /**
+   * The manager's button, never by itself (owner decision 01/01/2027): each message is written again with
+   * today's amounts and dates, and goes the way chosen today. The id comes from the failed message, so a
+   * cut in the middle never sends the same one twice.
+   */
+  async resendFailed(ctx: RequestContext, user: AuthUser): Promise<SmsResendDto> {
+    const cfg = this.config(await this.row());
+    if (!cfg) throw new ApiException("SMS_NOT_CONFIGURED");
+    const db = this.database.db;
+    const failed = await this.failedToResend();
+    const result: SmsResendDto = { sent: 0, failed: 0, left: failed.length };
+    for (const f of failed) {
+      const instalmentId = f.auto_key?.startsWith("instalment:") ? f.auto_key.slice("instalment:".length) : undefined;
+      const m = await this.contacts.compose(db, {
+        clientId: f.client_id,
+        policyId: f.policy_id,
+        template: f.template,
+        language: f.language,
+        toResponsible: f.template === "responsible",
+        ...(instalmentId ? { instalmentId } : {}),
+      });
+      const id = autoMessageId(`resend:${f.id}`);
+      let sent: { state: SmsState; error: string | null };
+      try {
+        sent = await gatewaySend(cfg, { id, phone: f.phone, text: m.text });
+      } catch (e) {
+        if (!(e instanceof GatewayError)) throw e;
+        if (e.blocksAll) {
+          const problem = this.problem(cfg, e);
+          if (result.sent + result.failed === 0) throw problem;
+          break;
+        }
+        // This message only: its line keeps the reason of this time.
+        await db.update(schema.smsMessages).set({ error: e.message.slice(0, 500), updatedAt: new Date() }).where(eq(schema.smsMessages.id, f.id));
+        result.failed++;
+        result.left--;
+        continue;
+      }
+      await this.write(m, { id, phone: f.phone, channel: cfg.channel, origin: "manual", createdBy: user.id, resendOf: f.id }, sent);
+      if (sent.state === "failed") result.failed++;
+      else result.sent++;
+      result.left--;
+    }
+    if (failed.length) {
+      await this.audit.record(db, ctx, { action: "sms.resend", entityType: "settings", entityId: "sms", after: result });
+      this.realtime.notifyAll("contacts");
+    }
+    return result;
   }
 
   /** A test message from the settings, to any mobile number: is the phone set up right? */
@@ -268,6 +369,7 @@ export class SmsService {
       origin: r.m.origin,
       state: r.m.state,
       error: r.m.error,
+      resent: r.resent,
       createdAt: r.m.createdAt.toISOString(),
       createdByName: r.by,
     };
@@ -422,31 +524,7 @@ export class SmsService {
         sent = { state: "failed", error: e.message.slice(0, 500) };
         result.failed++;
       }
-      await db.transaction(async (tx) => {
-        const [log] = await tx
-          .insert(schema.contactLogs)
-          .values({ clientId: m.client.id, policyId: m.policyId, kind: "sms", templateCode: m.templateCode, language: m.language, note: m.note, createdBy: null })
-          .returning({ id: schema.contactLogs.id });
-        await tx
-          .insert(schema.smsMessages)
-          .values({
-            id,
-            clientId: m.client.id,
-            policyId: m.policyId,
-            contactLogId: log?.id ?? null,
-            phone,
-            body: m.text,
-            parts: smsParts(m.text),
-            templateCode: m.templateCode,
-            language: m.language,
-            origin: "auto",
-            autoKey: item.key,
-            channel: cfg.channel,
-            state: sent.state,
-            error: sent.error,
-            createdBy: null,
-          });
-      });
+      await this.write(m, { id, phone, channel: cfg.channel, origin: "auto", autoKey: item.key, createdBy: null }, sent);
       if (sent.state !== "failed") result.sent++;
       room--;
     }

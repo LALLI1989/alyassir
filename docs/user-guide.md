@@ -75,6 +75,7 @@
 - «المطالبات» ← «تسجيل مطالبة»: الحادث داخل مدة التغطية، ويُصرَّح به خلال **5 أيام** بحساب يوم الحادث (بعدها للمدير فقط بسبب). لا أثر مالي.
   - عند التسوية اكتب في المطالبة «المبلغ المعوَّض» و«المستفيد» و«مرجع وسيلة التسوية» و«تاريخ التسوية» (لا يسبق التصريح) و«مبلغ الطعون»: منها يُكتب «سجل المطالبات والتسويات والطعون».
 - سجل التواصل و«واتساب» في ملف العميل: يفتح واتساب برسالة جاهزة، وأنت من يضغط «إرسال».
+  - إن كانت الرسالة طويلة يقول لك البرنامج إنها نُسخت: ألصقها في المحادثة (Ctrl+V) ثم اضغط «إرسال».
 - **«رسالة قصيرة»** بجانب «واتساب» (في التذكيرات وصفحة البوليصة وملف العميل): اختر القالب واللغة ثم «إرسال»، فيرسلها تيليفون الوكالة من رقمها. تُسجَّل في سجل التواصل مع حالتها (في الانتظار، أُرسلت، وصلت، فشلت)، وتتبدل الحالة وحدها. للهاتف المحمول وحده (06 و07). لا يظهر الزر حتى يضبط المدير التيليفون.
 - «الرسائل» و«طلبات التعديل»: الموظف يطلب عملية لا يملك صلاحيتها، فإن وافق المدير صار له إذن **لمرة واحدة ولمدة 24 ساعة** على ذلك السجل.
 
@@ -91,6 +92,7 @@
   - البوليصة المسدَّدة لا تظهر مرة أخرى. وإن سجّلتَ «حركة عكسية» للتحويل عادت بوالصه «غير مسدَّدة».
   - في صفحة البوليصة سطر «الدفع للشركة» لكل فترة، وفي «التقارير» تقرير «البوالص والدفع للشركات» (مسدَّدة / غير مسدَّدة).
 - «الرئيسية» و«التقارير» (PDF و Excel) و«سجل التدقيق».
+  - التقرير الطويل جدًا (أكثر من 10000 سطر) يعرض أول السطور فقط، لكن مجاميعه محسوبة على الكل.
 - **رأس الوكالة:** في «إعدادات الوكالة» اكتب العنوان والهاتف و**البريد الإلكتروني** ورقم الرخصة و**التعريف الموحد للمقاولة** (15 رقمًا)، ثم «حفظ»، وأضف الشعار. تظهر كلها في الوصولات الجديدة وفي كل تقرير مطبوع وكل ملف Excel. الخانة الفارغة لا تظهر.
 - **تقارير جديدة في «التقارير»:**
   - **«التجديدات»:** اختر الفترة فتظهر البوليصات التي تنتهي فيها: «تجدّدت» أو «لم تتجدّد» أو «لم تنتهِ بعد»، مع هاتف العميل لتتصل بمن لم يجدّد، ونسبة التجديد فوق الجدول.
@@ -114,6 +116,7 @@
     - للرجوع إلى الويفي اختر «على ويفي الوكالة»: كلمات السر تبقى محفوظة للطريقتين.
   - **الإرسال التلقائي:** أشّر على «إرسال تذكيرات التجديد والأقساط تلقائيًا كل يوم»، واختر الساعة وعدد الأيام واللغة، ثم «حفظ». يعمل بعد «بدء العمل الحي» فقط، في أيام العمل. كل تذكير يُرسَل مرة واحدة، و200 رسالة في اليوم على الأكثر. إن لم يجب التيليفون تصلك رسالة «تيليفون الرسائل لا يجيب»، ويعيد البرنامج المحاولة كل دقيقة.
   - جدول «آخر الرسائل» تحت الإعدادات يعرض كل رسالة ومن أرسلها وحالتها وسبب الفشل.
+  - **الرسائل الفاشلة:** يظهر زر «إعادة إرسال الفاشلة» فوق هذا الجدول إن فشلت رسائل في آخر 7 أيام. صحّح رقم العميل أولًا إن كان خاطئًا، ثم اضغط. لا يعيد البرنامج شيئًا وحده، ويترك ما دُفع أو جُدّد منذ ذلك الوقت.
 - **سجلّا ACAPS في «التقارير»** (يُطبعان PDF ويُنزَّلان Excel، وعناوينهما بالفرنسية كما في السجل الرسمي حين تكون لغة البرنامج الفرنسية):
   - **«سجل عمليات الإنتاج»** (للمدير ومن يرى الخزنة والبنك): سطر لكل عملية. الإصدار «عقد جديد»، والتجديد «عقد مجدَّد»، وكل تغيير (بوليصة، مركبة، ترقيم، أسطول، نسخة بديلة) «ملحق». فيه القسط الإجمالي، و**تاريخ التحصيل** (يوم اكتمال الدفع، وفارغ ما بقي شيء)، ومرجع **الدفع للشركة** ومبلغه وتاريخه. اختر الشركة لتطبع سجلها.
   - مبلغ الدفع للشركة هو الدفع كله، وقد يغطّي عدة بوالص.
@@ -125,6 +128,8 @@
   - **مفتاح USB يبقى في الخادم (مرة واحدة):** أدخله في حاسوب الخادم، وافتح البرنامج عليه، واضغط «اترك هذا المفتاح دائمًا في الخادم»: يُنسخ إليه وحده كل يوم عمل. دونه تبقى نسخة USB كل أول جمعة من الشهر («انسخ الآن إلى USB»)، وإن لم تُنجز حتى يوم العمل التالي يتوقف البرنامج على كل الأجهزة حتى تُنجز أو يتخطاها المدير بسبب.
   - **مرة في الأسبوع، دقيقة واحدة:** اقرأ رسالة «تقرير النسخ»، ثم افتح drive.google.com واكتب في البرنامج تاريخ آخر مجلد تراه في `hourly`، واضغط «تحقق»: يقول لك هل النسخ تصل. بعد أسبوعين دون ذلك يظهر شريط أحمر.
   - الخادم يجرّب وحده مرة في الأسبوع استعادة آخر نسخة، ويراقب مساحة Google والقرص. لا تصلك رسالة أخرى إلا عند مشكلة.
+  - النسخ والاستعادة قد يأخذان دقائق إن كثرت البيانات: اترك الصفحة مفتوحة حتى تظهر النتيجة. الخادم يكمل وحده حتى إن أُغلقت.
+  - تصلح الأقراص الصلبة الخارجية (USB) كالمفاتيح.
   - الاستعادة وخطة الطوارئ: انظر **دليل الطوارئ**.
 - **الإدخال التاريخي** (قبل العمل الحي):
   - عند أول دخول: «هل لديك بوالص قديمة؟» ← «نعم، أُدخل البيانات القديمة أولًا».
@@ -219,6 +224,7 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
 - « Sinistres » ← « Déclarer un sinistre » : dans la période de garantie, déclaré sous **5 jours**, jour du sinistre compris (ensuite gérant seulement, avec un motif). Sans effet financier.
   - Au règlement, saisissez dans le sinistre le « Montant indemnisé », le « Bénéficiaire », la « Réf. du moyen de règlement », la « Date du règlement » (pas avant la déclaration) et le « Montant des recours » : le « Registre des sinistres, règlements et recours » s'en sert.
 - Journal des contacts et « WhatsApp » dans la fiche client : ouvre WhatsApp avec un message prêt ; c'est vous qui cliquez « Envoyer ».
+  - Si le message est long, le programme vous dit qu'il est copié : collez-le dans la conversation (Ctrl+V) puis cliquez « Envoyer ».
 - **« SMS »** à côté de « WhatsApp » (dans les rappels, la page de la police et la fiche client) : choisissez le modèle et la langue puis « Envoyer » ; le téléphone de l'agence l'envoie depuis son numéro. Il est noté dans le journal des contacts avec son état (en attente, envoyé, reçu, échec), qui se met à jour tout seul. Mobiles seulement (06 et 07). Le bouton n'apparaît pas tant que le gérant n'a pas réglé le téléphone.
 - « Messages » et « Demandes de modification » : l'employé demande une opération qu'il n'a pas le droit de faire ; si le gérant accepte, il obtient une autorisation **unique valable 24 heures** sur ce dossier.
 
@@ -235,6 +241,7 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   - Une police réglée ne s'affiche plus. Après un « Mouvement inverse » du virement, ses polices redeviennent « Non réglée ».
   - Sur la page de la police, une colonne « Paiement à la compagnie » par période ; dans « Rapports », le rapport « Polices et paiements aux compagnies » (réglées / non réglées).
 - « Accueil », « Rapports » (PDF et Excel) et « Journal d'audit ».
+  - Un rapport très long (plus de 10 000 lignes) n'affiche que les premières, mais ses totaux comptent toutes les lignes.
 - **En-tête de l'agence** : dans « Paramètres de l'agence », saisissez l'adresse, le téléphone, l'**adresse e-mail**, le numéro d'agrément et l'**ICE** (15 chiffres), puis « Enregistrer », et ajoutez le logo. Tout figure sur les nouveaux reçus, sur chaque rapport imprimé et dans chaque fichier Excel. Une case vide n'apparaît pas.
 - **Nouveaux rapports dans « Rapports »** :
   - **« Renouvellements »** : choisissez la période ; les polices qui y arrivent à échéance sont « Renouvelée », « Non renouvelée » ou « Pas encore échue », avec le téléphone du client pour rappeler ceux qui n'ont pas renouvelé, et le taux de renouvellement au-dessus du tableau ;
@@ -258,6 +265,7 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
     - Pour revenir au Wi-Fi, choisissez « Sur le Wi-Fi de l'agence » : les mots de passe des deux façons restent enregistrés.
   - **Envoi automatique** : cochez « Envoyer chaque jour les rappels de renouvellement et d'échéance », choisissez l'heure, le nombre de jours et la langue, puis « Enregistrer ». Il fonctionne après le « travail réel » seulement, les jours ouvrés. Chaque rappel part une seule fois, 200 SMS par jour au plus. Si le téléphone ne répond pas, vous recevez le message « Le téléphone des SMS ne répond pas » et le programme réessaie chaque minute.
   - Le tableau « Derniers SMS » sous les réglages montre chaque message, son auteur, son état et la cause d'un échec.
+  - **SMS en échec** : le bouton « Renvoyer les SMS en échec » apparaît au-dessus de ce tableau s'il y en a des 7 derniers jours. Corrigez d'abord le numéro du client s'il est faux, puis cliquez. Le programme n'en renvoie aucun tout seul, et laisse de côté ce qui a été payé ou renouvelé depuis.
 - **Les registres ACAPS dans « Rapports »** (PDF et Excel ; en français, les titres sont ceux du registre officiel) :
   - **« Registre des actes de production »** (gérant et personnes qui voient le coffre et la banque) : une ligne par acte. L'émission est une « Affaire nouvelle », le renouvellement une « Affaire renouvelée », tout changement (police, véhicule, immatriculation, flotte, duplicata) un « Avenant ». Avec la prime totale, la **date d'encaissement** (jour où tout est payé, vide tant qu'il reste quelque chose) et la référence, le montant et la date du **versement à la compagnie**. Choisissez la compagnie pour imprimer son registre ;
   - le montant du versement est celui du versement entier, qui peut couvrir plusieurs polices ;
@@ -269,6 +277,8 @@ Guide court pour le gérant et les employés. Les noms entre « » sont ceux des
   - **clé USB qui reste sur le serveur (une seule fois)** : branchez-la sur l'ordinateur serveur, ouvrez-y le programme et cliquez « Laisser cette clé toujours sur le serveur » : la copie s'y fait toute seule chaque jour de travail. Sans elle, la copie USB reste à faire le premier vendredi du mois (« Copier sur la clé USB ») ; si elle n'est pas faite au jour ouvré suivant, le programme s'arrête sur tous les postes jusqu'à la copie, ou jusqu'à ce que le gérant la passe avec un motif ;
   - **une fois par semaine, une minute** : lisez le message « Rapport des sauvegardes », puis ouvrez drive.google.com et saisissez dans le programme la date du dernier dossier que vous voyez dans `hourly`, puis « Vérifier » : il vous dit si les sauvegardes arrivent. Après deux semaines sans le faire, une barre rouge s'affiche ;
   - le serveur essaie tout seul chaque semaine de restaurer la dernière sauvegarde, et surveille l'espace Google et le disque. Vous ne recevez d'autre message qu'en cas de problème ;
+  - la sauvegarde et la restauration peuvent durer plusieurs minutes quand il y a beaucoup de données : laissez la page ouverte jusqu'au résultat. Le serveur va jusqu'au bout même si elle est fermée ;
+  - un disque dur externe (USB) convient aussi bien qu'une clé ;
   - restauration et plan d'urgence : voir le **Guide d'urgence**.
 - **Saisie de l'historique** (avant le travail réel) :
   - à la première connexion : « Avez-vous d'anciennes polices ? » ← « Oui, je saisis d'abord l'historique » ;

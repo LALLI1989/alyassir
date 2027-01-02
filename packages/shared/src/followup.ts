@@ -213,6 +213,8 @@ export interface TemplateDto {
 
 export interface WhatsappLinkDto {
   url: string;
+  /** The message is too long for a link: it is copied, and pasted in WhatsApp by hand (01/01/2027). */
+  paste: boolean;
   text: string;
   phone: string;
 }
@@ -232,8 +234,19 @@ export interface SmsDto {
   origin: SmsOrigin;
   state: SmsState;
   error: string | null;
+  /** A failed message sent again since (01/01/2027). */
+  resent: boolean;
   createdAt: string;
   createdByName: string | null;
+}
+
+/** The manager's button "send the failed ones again" (owner decision 01/01/2027). */
+export interface SmsResendDto {
+  sent: number;
+  /** Refused again, each for its own reason. */
+  failed: number;
+  /** Not tried: the phone stopped answering. */
+  left: number;
 }
 
 export interface SmsSettingsDto {

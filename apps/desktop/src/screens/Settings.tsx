@@ -9,11 +9,12 @@ import {
   type ReminderSettings,
   type SmsDto,
   type SmsMode,
+  type SmsResendDto,
   type SmsSettingsDto,
   type SmsSettingsInput,
   type TemplateDto,
 } from "@alyassir/shared";
-import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, Input, Label, NativeSelect, Table, TBody, Td, Textarea, Th, THead, Tr } from "@alyassir/ui";
+import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Input, Label, NativeSelect, Table, TBody, Td, Textarea, Th, THead, Tr } from "@alyassir/ui";
 import { asClientError, type ClientError } from "../adapters";
 import { Field, PageHeader } from "../components/common";
 import { SmsStateBadge } from "../components/followup";
@@ -353,12 +354,55 @@ function SmsSettings() {
   );
 }
 
+/** "Send the failed ones again": by this button only, never by itself (owner decision 01/01/2027). */
+function ResendFailed() {
+  const { t } = useTranslation();
+  const queries = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const waiting = useQuery({ queryKey: ["contacts", "sms", "resendable"], queryFn: () => api<{ count: number }>("GET", "/api/sms/resendable"), refetchInterval: 30_000 });
+  const run = useMutation({
+    mutationFn: () => api<SmsResendDto>("POST", "/api/sms/resend-failed", {}),
+    onSettled: () => queries.invalidateQueries({ queryKey: ["contacts"] }),
+  });
+  const count = waiting.data?.count ?? 0;
+  const done = run.data;
+  if (count === 0 && !open) return null;
+  const close = () => {
+    setOpen(false);
+    run.reset();
+  };
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setOpen(true)}>{t("sms.resend", { count })}</Button>
+      <Dialog open={open} onOpenChange={(o) => !o && !run.isPending && close()}>
+        <DialogContent closeLabel={t("common.close")}>
+          <div className="grid gap-3" data-testid="sms-resend">
+            <DialogHeader>
+              <DialogTitle>{t("sms.resendTitle")}</DialogTitle>
+            </DialogHeader>
+            {!done && <p className="text-sm">{t("sms.resendText", { count })}</p>}
+            {done && done.sent > 0 && <Alert variant="success">{t("sms.resendDone", { sent: done.sent })}</Alert>}
+            {done && done.failed > 0 && <Alert variant="warning">{t("sms.resendRefused", { failed: done.failed })}</Alert>}
+            {done && done.left > 0 && <Alert variant="warning">{t("sms.resendLeft", { left: done.left })}</Alert>}
+            {run.error && <ErrorMessage error={asClientError(run.error)} />}
+            <DialogFooter>
+              <Button variant="outline" onClick={close} disabled={run.isPending}>{t(done ? "common.close" : "common.cancel")}</Button>
+              {!done && <Button onClick={() => run.mutate()} disabled={run.isPending || count === 0}>{t("sms.resend", { count })}</Button>}
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function SmsMessages() {
   const { t } = useTranslation();
   const list = useQuery({ queryKey: ["contacts", "sms"], queryFn: () => api<SmsDto[]>("GET", "/api/sms"), refetchInterval: 30_000 });
   return (
     <div className="grid gap-2">
       <span className="font-medium">{t("sms.recent")}</span>
+      <ResendFailed />
       <Table data-testid="sms-messages">
         <THead>
           <Tr>
@@ -395,6 +439,7 @@ function SmsMessages() {
               <Td>
                 <div className="grid gap-1">
                   <SmsStateBadge state={m.state} error={m.error} />
+                  {m.resent && <Badge variant="outline">{t("sms.resent")}</Badge>}
                   {m.error && <span className="text-xs text-destructive" dir="auto">{m.error}</span>}
                 </div>
               </Td>

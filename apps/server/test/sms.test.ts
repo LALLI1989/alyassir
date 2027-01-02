@@ -3,13 +3,14 @@
  * "SMS Gateway for Android" app), by hand like WhatsApp and, once live, every working day for
  * renewals and instalments, each one once. A stand-in phone answers here (fake-phone.ts).
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, atLocal, businessDay, isoWeekday } from "@alyassir/domain";
 import { smsParts, type ContactDto, type SmsDto, type SmsSettingsDto } from "@alyassir/shared";
 import { autoMessageId, SmsService } from "../src/followup/sms.service";
 import { deadAddress, startFakePhone, type FakePhone } from "./fake-phone";
 import { MANAGER, createEmployee, ownerQuery, startApp, type TestApp } from "./harness";
-import { appQuery, createClient, createVehicle, mustCreatePolicy, setPeriod, setupCatalog, type Setup } from "./fixtures";
+import { appQuery, cert, createClient, createVehicle, mustCreatePolicy, setPeriod, setupCatalog, type Setup } from "./fixtures";
 
 let t: TestApp;
 let manager: string;
@@ -196,6 +197,96 @@ describe("by hand, from the same places as WhatsApp", () => {
     expect((await t.call("POST", "/api/contacts/sms", { token: viewer, body })).status).toBe(201);
     const none = await employee("smsnone", ["policies.view"]);
     expect((await t.call("POST", "/api/contacts/sms", { token: none, body })).status).toBe(403);
+  });
+});
+
+describe("the failed ones again, by the manager's button only (owner decision 01/01/2027)", () => {
+  const byHand = async (x: { client: string; policy: { id: string } }, template: string, language = "ar") => {
+    const res = await t.call("POST", "/api/contacts/sms", { token: manager, body: { clientId: x.client, policyId: x.policy.id, template, language } });
+    expect(res.status).toBe(201);
+    return res.body as SmsDto;
+  };
+  /** The phone says these messages did not go. */
+  const fail = async (...messages: SmsDto[]) => {
+    for (const m of messages) phone.states.set(m.id, { state: "Failed", error: "RESULT_ERROR_NO_SERVICE" });
+    for (let i = 0; i < 5; i++) await sms().pollStates();
+    const rows = (await ownerQuery(t.db, "SELECT id FROM sms_messages WHERE state = 'failed' AND id = ANY($1)", [messages.map((m) => m.id)])).rows;
+    expect(rows).toHaveLength(messages.length);
+  };
+  const count = async () => ((await t.call("GET", "/api/sms/resendable", { token: manager })).body as { count: number }).count;
+  const press = () => t.call("POST", "/api/sms/resend-failed", { token: manager, body: {} });
+  const settled = () => ownerQuery(t.db, "UPDATE sms_messages SET state = 'delivered' WHERE state = 'failed'");
+
+  it("those still useful, written again with today's number, each one once", async () => {
+    await settled();
+    expect(await count()).toBe(0);
+    const debt = await insured("0661000001");
+    const ends = await ending(9, "0661000002");
+    const renewed = await ending(8, "0661000003");
+    const old = await insured("0661000004");
+    const twice = await insured("0661000005");
+    const messages = [await byHand(debt, "payment", "fr"), await byHand(ends, "renewal"), await byHand(renewed, "renewal"), await byHand(old, "payment"), await byHand(twice, "payment")];
+    const test = (await t.call("POST", "/api/sms/test", { token: manager, body: { phone: "0661000006" } })).body as SmsDto;
+    await fail(...messages, test);
+    // Renewed since, more than 7 days old, or said again by hand since: not sent again.
+    const vehicle = (await ownerQuery(t.db, "SELECT vehicle_id FROM period_vehicles pv JOIN policy_periods pp ON pp.id = pv.period_id WHERE pp.policy_id = $1", [renewed.policy.id])).rows[0]?.vehicle_id as string;
+    const renewal = await t.call("POST", `/api/policies/${renewed.policy.id}/renew`, {
+      token: manager,
+      body: { idempotencyKey: randomUUID(), coverageDurationId: s.months12, totalAmountCents: 130_000, certificates: [{ vehicleId: vehicle, certificateNumber: cert() }] },
+    });
+    expect(renewal.status, JSON.stringify(renewal.body)).toBe(200);
+    await ownerQuery(t.db, "UPDATE sms_messages SET created_at = now() - interval '8 days' WHERE id = $1", [messages[3]?.id]);
+    await byHand(twice, "payment");
+    expect(await count()).toBe(2);
+
+    // The number was wrong: corrected in the client's file before pressing.
+    await ownerQuery(t.db, "UPDATE clients SET phone = '0677000001' WHERE id = $1", [debt.client]);
+    const before = phone.received.length;
+    const res = await press();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ sent: 2, failed: 0, left: 0 });
+    expect(phone.received.slice(before).map((m) => [m.id, m.phone]).sort()).toEqual(
+      [
+        [autoMessageId(`resend:${messages[0]?.id}`), "+212677000001"],
+        [autoMessageId(`resend:${messages[1]?.id}`), "+212661000002"],
+      ].sort(),
+    );
+    const list = (await t.call("GET", "/api/sms", { token: manager })).body as SmsDto[];
+    expect(list.find((m) => m.id === messages[0]?.id)).toMatchObject({ state: "failed", resent: true });
+    expect(list.find((m) => m.id === autoMessageId(`resend:${messages[0]?.id}`))).toMatchObject({ state: "pending", resent: false, origin: "manual", templateCode: "payment", language: "fr" });
+    expect((await contacts(debt.client)).filter((c) => c.kind === "sms")).toHaveLength(2);
+    const audit = await ownerQuery(t.db, "SELECT after FROM audit_log WHERE action = 'sms.resend'");
+    expect(audit.rows.map((r) => r.after)).toEqual([{ sent: 2, failed: 0, left: 0 }]);
+    // Nothing left: pressing again sends nothing.
+    expect(await count()).toBe(0);
+    expect((await press()).body).toEqual({ sent: 0, failed: 0, left: 0 });
+    expect(phone.received.length).toBe(before + 2);
+  });
+
+  it("the phone off: a clear error and nothing written; a number it refuses stays failed, with its reason", async () => {
+    await settled();
+    const message = await byHand(await insured("0661000007"), "payment");
+    await fail(message);
+    phone.mode = "down";
+    const down = await press();
+    phone.mode = "ok";
+    expect(down.status).toBe(409);
+    expect(down.body.code).toBe("SMS_PHONE_UNREACHABLE");
+    expect(await count()).toBe(1);
+    phone.mode = "reject";
+    const refused = await press();
+    phone.mode = "ok";
+    expect(refused.body).toEqual({ sent: 0, failed: 1, left: 0 });
+    const list = (await t.call("GET", "/api/sms", { token: manager })).body as SmsDto[];
+    expect(list.find((m) => m.id === message.id)).toMatchObject({ state: "failed", resent: false });
+    expect(list.find((m) => m.id === message.id)?.error).toContain("Invalid phone number");
+    expect((await press()).body).toEqual({ sent: 1, failed: 0, left: 0 });
+  });
+
+  it("the manager alone", async () => {
+    const emp = await employee("smsresend", ["clients.view", "clients.edit"]);
+    expect((await t.call("GET", "/api/sms/resendable", { token: emp })).status).toBe(403);
+    expect((await t.call("POST", "/api/sms/resend-failed", { token: emp, body: {} })).status).toBe(403);
   });
 });
 

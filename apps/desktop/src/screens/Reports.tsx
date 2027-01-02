@@ -257,7 +257,7 @@ export function Reports() {
                 <h2 className="text-lg font-bold">{report.title}</h2>
                 <p className="text-sm text-muted-foreground">{report.subtitle}</p>
                 {report.summary && <p className="text-sm font-semibold" data-testid="report-summary">{report.summary}</p>}
-                <p className="text-xs text-muted-foreground">{t("common.rows", { count: report.rows.length })}</p>
+                <p className="text-xs text-muted-foreground">{t("common.rows", { count: report.rowCount })}</p>
               </div>
               {data?.canExport && (
                 <div className="flex gap-2">
@@ -272,7 +272,7 @@ export function Reports() {
             </div>
             {saved && <Alert variant="success">{t("reports.saved", { where: saved })}</Alert>}
             {excel.error && <ErrorMessage error={asClientError(excel.error)} />}
-            {report.truncated && <Alert variant="warning">{t("reports.truncated", { max: report.rows.length })}</Alert>}
+            {report.truncated && <Alert variant="warning">{t("reports.truncated", { max: report.rows.length, count: report.rowCount })}</Alert>}
             {report.rows.length === 0 ? <p className="text-sm text-muted-foreground">{t("common.empty")}</p> : <div className="overflow-auto"><ReportTable report={report} /></div>}
           </CardContent>
         </Card>

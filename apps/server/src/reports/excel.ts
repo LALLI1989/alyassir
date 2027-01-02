@@ -101,7 +101,7 @@ export async function toExcel(report: ReportDto, lang: Lang, agency: ExcelAgency
     totalRow.font = { bold: true };
     totalRow.eachCell((c) => (c.border = { top: { style: "thin" } }));
   }
-  if (report.truncated) sheet.addRow([tr(lang, "reports.truncated", { max: report.rows.length })]);
+  if (report.truncated) sheet.addRow([tr(lang, "reports.truncated", { max: report.rows.length, count: report.rowCount })]);
 
   report.columns.forEach((c, i) => {
     const col = sheet.getColumn(i + 1);

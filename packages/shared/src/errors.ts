@@ -146,6 +146,8 @@ export const ERROR_CODES = [
   "SMS_CLOUD_UNREACHABLE",
   // 28/12/2026: the clock of the server computer cannot be trusted.
   "CLOCK_DOUBTFUL",
+  // 01/01/2027: the server does not know this long operation any more (it restarted before the end).
+  "TASK_UNKNOWN",
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

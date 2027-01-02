@@ -12,6 +12,8 @@ const load = (lang: string) =>
 const ar = load("ar");
 const fr = load("fr");
 const OUT = new URL("../screenshots/", import.meta.url).pathname;
+const APP_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const API = "http://127.0.0.1:4199";
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Casablanca" }).format(new Date());
 
 test.describe.configure({ mode: "serial" });
@@ -75,6 +77,42 @@ test("contact log: a promise to pay today; WhatsApp with the message filled by t
   await page.screenshot({ path: `${OUT}14-whatsapp.png` });
   await wa.getByRole("button", { name: ar.common.close }).first().click();
   await expect(page.getByTestId("contacts")).toContainText(ar.followup.contactKinds.whatsapp);
+});
+
+test("a WhatsApp message too long for a link is copied, to be pasted in the conversation (01/01/2027)", async ({ page, request, context }) => {
+  const base = { "x-alyassir-client-version": APP_VERSION };
+  type Template = { code: string; bodyAr: string; bodyFr: string; version: number };
+  const change = async (bodyAr: (now: Template) => string) => {
+    const login = await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers: base });
+    const auth = { ...base, authorization: `Bearer ${(await login.json()).accessToken as string}` };
+    const now = ((await (await request.get(`${API}/api/contacts/templates`, { headers: auth })).json()) as Template[]).find((x) => x.code === "payment") as Template;
+    const saved = await request.put(`${API}/api/contacts/templates/payment`, { headers: auth, data: { version: now.version, bodyAr: bodyAr(now), bodyFr: now.bodyFr } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    return now.bodyAr;
+  };
+  const before = await change((now) => `${now.bodyAr} ${"يمكنكم الأداء نقدًا أو بشيك في الوكالة. ".repeat(12)}`);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+  await signIn(page);
+  await page.getByRole("button", { name: ar.modules.clients, exact: true }).click();
+  await page.getByLabel(ar.common.search).fill("Said EL IDRISSI");
+  await page.getByRole("row", { name: /Said EL IDRISSI/ }).getByRole("button", { name: ar.common.open }).click();
+  await page.getByRole("button", { name: ar.followup.whatsapp }).first().click();
+  const wa = page.getByTestId("whatsapp-dialog");
+  await wa.getByLabel(ar.followup.template).selectOption("payment");
+  await wa.getByLabel(ar.followup.language).selectOption("ar");
+  const popup = page.waitForEvent("popup");
+  await wa.getByRole("button", { name: ar.followup.openWhatsapp }).click();
+  const opened = await popup;
+  expect(opened.url()).toContain("212661234567");
+  await opened.close();
+  await page.bringToFront();
+  await expect(wa.getByTestId("whatsapp-paste")).toContainText(ar.followup.whatsappPaste);
+  const text = (await wa.getByTestId("whatsapp-text").textContent()) ?? "";
+  expect(text.length).toBeGreaterThan(400);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  await page.screenshot({ path: `${OUT}52-whatsapp-long.png` });
+  await change(() => before);
 });
 
 test("the reminders screen shows the promise of today", async ({ page }) => {

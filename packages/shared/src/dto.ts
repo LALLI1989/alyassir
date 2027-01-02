@@ -162,6 +162,11 @@ export interface ServerAddressesDto {
   urls: string[];
 }
 
+/** A long operation goes on in the server (owner decision 01/01/2027): its result is at GET /api/tasks/:id. */
+export interface PendingTaskDto {
+  pendingTask: string;
+}
+
 export interface SystemInfoDto {
   app: "alyassir";
   serverVersion: string;

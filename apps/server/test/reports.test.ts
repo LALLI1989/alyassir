@@ -19,6 +19,7 @@ import {
   type ReportDto,
   type ReportsIndexDto,
 } from "@alyassir/shared";
+import { ReportsService } from "../src/reports/reports.service";
 import { MANAGER, createEmployee, startApp, type TestApp } from "./harness";
 import { cert, createClient, createVehicle, mustCreatePolicy, receiveDrawer, setPeriod, setupCatalog, type Setup } from "./fixtures";
 import ar from "../../../packages/i18n/src/ar.json";
@@ -393,6 +394,49 @@ describe("the agency's header and the three reports of 10/12/2026", () => {
     const stopped = policies.rows.filter((x) => x.validity === ar.policies.validities.annulled || x.validity === ar.policies.validities.cancelled).length;
     expect(sum.totals.stopped).toBe(stopped);
     expect(sum.columns.map((c) => c.key)).not.toContain("commission");
+  });
+
+  it("a report longer than the screen: its first rows, but the totals, the rate and the number of all the rows (01/01/2027)", async () => {
+    const service = t.app.get(ReportsService);
+    const days = { from: addDays(today(), -400), to: addDays(today(), 400) };
+    const anyClient = ((await t.call("GET", "/api/clients?pageSize=10", { token: manager })).body as { items: { id: string }[] }).items[0]?.id;
+    let cut = 0;
+    for (const code of REPORT_CODES) {
+      const body = code === "client_statement" ? { clientId: anyClient } : days;
+      service.maxRows = 10_000;
+      const whole = (await report(code, body)).body as ReportDto;
+      expect(whole.truncated, code).toBe(false);
+      expect(whole.rowCount, code).toBe(whole.rows.length);
+      service.maxRows = 1;
+      try {
+        const res = await report(code, body);
+        expect(res.status, `${code} ${JSON.stringify(res.body).slice(0, 300)}`).toBe(200);
+        const r = res.body as ReportDto;
+        // The access log grows with the questions themselves.
+        if (whole.rowCount > 1) {
+          cut++;
+          expect(r.truncated, code).toBe(true);
+          expect(r.rows, code).toHaveLength(1);
+          expect(r.rowCount, code).toBeGreaterThanOrEqual(whole.rowCount);
+          expect(r.totals, code).toEqual(whole.totals);
+          expect(r.summary, code).toBe(whole.summary);
+        }
+      } finally {
+        service.maxRows = 10_000;
+      }
+    }
+    expect(cut).toBeGreaterThan(8);
+    // Written at the end of the Excel file too.
+    service.maxRows = 2;
+    try {
+      const file = (await t.call("POST", "/api/reports/payments/excel", { token: manager, body: { language: "fr", ...days } })).body as ExcelFileDto;
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(Buffer.from(file.dataBase64, "base64") as unknown as ArrayBuffer);
+      const all = ((await report("payments", days)).body as ReportDto).rowCount;
+      expect(rowWith(book.worksheets[0], fill(fr.reports.truncated, { max: 2, count: all }))).toBeGreaterThan(0);
+    } finally {
+      service.maxRows = 10_000;
+    }
   });
 
   it("client statement: each period of one client's policies, due, paid, in collection and owed", async () => {

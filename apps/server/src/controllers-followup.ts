@@ -1,5 +1,5 @@
 /** Phase 5 routes: claims, reminders, contact log, WhatsApp, SMS (08/12/2026). Each one declares its access. */
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query } from "@nestjs/common";
 import {
   claimCreateSchema,
   claimSearchSchema,
@@ -16,6 +16,7 @@ import {
 import { Authenticated, ManagerOnly, RequirePermission } from "./common/access";
 import { Ctx, CurrentUser, type AuthUser, type RequestContext } from "./common/context";
 import { ApiException } from "./common/errors";
+import { LongTask } from "./common/long-task";
 import { parse } from "./common/zod";
 import { ClaimsService } from "./followup/claims.service";
 import { ContactsService } from "./followup/contacts.service";
@@ -150,6 +151,21 @@ class SmsController {
   @Put("settings")
   update(@Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
     return this.sms.updateSettings(ctx, user, parse(smsSettingsSchema, body));
+  }
+
+  /** How many failed messages the button below would send again. */
+  @ManagerOnly()
+  @Get("resendable")
+  resendable() {
+    return this.sms.resendable();
+  }
+
+  @ManagerOnly()
+  @LongTask("sms")
+  @HttpCode(200)
+  @Post("resend-failed")
+  resendFailed(@Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
+    return this.sms.resendFailed(ctx, user);
   }
 
   @ManagerOnly()

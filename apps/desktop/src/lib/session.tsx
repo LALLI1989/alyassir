@@ -1,7 +1,7 @@
 import { QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ChangeTopic, MeDto, PermissionCode } from "@alyassir/shared";
-import { adapter, lastUserInput, noteUserInput, SIGNED_OUT, type LinkState, type LoginResult, type RequestOptions } from "../adapters";
+import { adapter, lastUserInput, noteUserInput, SIGNED_OUT, untilDone, type LinkState, type LoginResult, type RequestOptions } from "../adapters";
 import i18n from "./i18n";
 import { isExtraWindow } from "./windows";
 
@@ -36,8 +36,9 @@ const TOPIC_KEYS: Record<ChangeTopic, string[]> = {
   clock: ["clock", "usb", "backups"],
 };
 
-export function api<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-  return adapter.request<T>(method, path, body, options);
+/** One request to the server, and its result even when the server needs several minutes. */
+export async function api<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  return untilDone<T>(await adapter.request<unknown>(method, path, body, options), (task) => adapter.request<unknown>("GET", task));
 }
 
 interface SessionValue {

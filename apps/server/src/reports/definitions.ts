@@ -33,7 +33,8 @@ export interface QueryInput {
   req: ReportRequest & { from: string; to: string };
   seen: Visibility;
   today: string;
-  limit: number;
+  /** null: every row (for the totals of a report too long for the screen). */
+  limit: number | null;
 }
 
 export interface ReportDef {
@@ -44,8 +45,8 @@ export interface ReportDef {
   statuses?: { prefix: string; values: string[] };
   columns: ColumnDef[];
   query: (q: QueryInput) => SQL;
-  /** One line above the table, from the rows as read (before translation). */
-  summary?: (rows: Record<string, unknown>[], lang: Lang, req: QueryInput["req"]) => string | null;
+  /** One line above the table, from how many rows carry each value of the column `by`. */
+  summary?: { by: string; line: (count: (value: string) => number, lang: Lang, req: QueryInput["req"]) => string | null };
 }
 
 const CLIENT = sql.raw(`CASE WHEN c.kind = 'company' AND c.company_name IS NOT NULL THEN c.company_name ELSE c.full_name END`);
@@ -169,13 +170,15 @@ export const REPORTS: ReportDef[] = [
         q.req.status && sql`x.renewal = ${q.req.status}`,
       ])}
       ORDER BY x.e, x."policyNumber" LIMIT ${q.limit}`,
-    summary: (rows, lang, req) => {
-      if (req.status) return null;
-      // Decided: renewed (even before the end) or ended without renewal; the others are left out of the rate.
-      const count = (status: string) => rows.filter((r) => r.renewal === status).length;
-      const renewed = count("renewed");
-      const decided = renewed + count("not_renewed");
-      return decided === 0 ? null : tr(lang, "reports.renewalRate", { renewed, decided, upcoming: count("upcoming"), rate: Math.round((renewed * 100) / decided) });
+    summary: {
+      by: "renewal",
+      line: (count, lang, req) => {
+        if (req.status) return null;
+        // Decided: renewed (even before the end) or ended without renewal; the others are left out of the rate.
+        const renewed = count("renewed");
+        const decided = renewed + count("not_renewed");
+        return decided === 0 ? null : tr(lang, "reports.renewalRate", { renewed, decided, upcoming: count("upcoming"), rate: Math.round((renewed * 100) / decided) });
+      },
     },
   },
   {

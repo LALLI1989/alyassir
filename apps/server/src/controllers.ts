@@ -48,6 +48,7 @@ import { LoginThrottle } from "./auth/login-throttle";
 import { Authenticated, ManagerOnly, Public } from "./common/access";
 import { Ctx, CurrentUser, type AuthUser, type RequestContext } from "./common/context";
 import { ApiException } from "./common/errors";
+import { LongTasks } from "./common/long-task";
 import { parse } from "./common/zod";
 import { DatabaseService } from "./database.service";
 import { EditRequestsService } from "./edit-requests/edit-requests.service";
@@ -67,6 +68,7 @@ export class SystemController {
     @Inject(SystemService) private readonly system: SystemService,
     @Inject(ClockService) private readonly clock: ClockService,
     @Inject(SERVER_PORT) private readonly port: number,
+    @Inject(LongTasks) private readonly tasks: LongTasks,
   ) {}
 
   /** Used by the installer and by the desktop app before signing in. */
@@ -82,6 +84,16 @@ export class SystemController {
       version: SERVER_VERSION,
       serverTime: new Date().toISOString(),
     };
+  }
+
+  /**
+   * The result of a long operation, or { pendingTask } again. Public: during a restore nobody can be signed in,
+   * and only the computer that started the operation knows its id.
+   */
+  @Public()
+  @Get("tasks/:id")
+  task(@Param("id") id: string) {
+    return this.tasks.wait(id);
   }
 
   @Public()

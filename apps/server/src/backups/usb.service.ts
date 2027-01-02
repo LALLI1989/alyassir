@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { copyFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -25,6 +26,61 @@ const exec = promisify(execFile);
 type Gate = typeof schema.usbBackupGates.$inferSelect;
 /** On the key that stays plugged in, inside its Alyassir folder: says which key it is. */
 const KEY_FILE = "wakalati-key.json";
+
+/** What Windows says about the disks. "usb": the letters on a disk plugged in by USB. */
+export interface FoundDisks {
+  usb: string[];
+  /** Which way answered; empty: none, so external disks cannot be recognised (keys still are). */
+  way: string;
+  problem: string;
+  system: string;
+  list: { DeviceID?: string | null; VolumeName?: string | null; FreeSpace?: number | null; DriveType?: number | null }[];
+}
+
+/**
+ * Keys (Windows type 2) and external disks (owner decision 01/01/2027: Windows calls them fixed disks, type 3,
+ * like the one inside the computer; only the USB plug tells them apart). Never the disk of Windows itself.
+ */
+export function usbDrives(found: FoundDisks): UsbStateDto["drives"] {
+  return found.list
+    .filter((d) => typeof d.DeviceID === "string" && /^[A-Z]:$/.test(d.DeviceID) && d.DeviceID !== found.system.toUpperCase())
+    .filter((d) => d.DriveType === 2 || (d.DriveType === 3 && found.usb.includes(d.DeviceID as string)))
+    .filter((d) => Number(d.FreeSpace ?? 0) > 0)
+    .map((d) => ({ drive: d.DeviceID as string, label: d.VolumeName ?? "", freeBytes: Number(d.FreeSpace ?? 0) }));
+}
+
+/**
+ * Two ways to learn which letters are on a USB disk, because the server has few rights (01/01/2027) and Windows
+ * may refuse the first: the storage classes (BusType 7 is USB), then the older disk classes. No double quotes:
+ * the text goes on a command line.
+ */
+const DISKS_SCRIPT = `
+$ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+$usb = @(); $way = ''; $problem = ''
+try {
+  $space = 'root/Microsoft/Windows/Storage'
+  $disks = @(Get-CimInstance -Namespace $space -ClassName MSFT_Disk)
+  $parts = @(Get-CimInstance -Namespace $space -ClassName MSFT_Partition | Where-Object { $_.DriveLetter })
+  if ($disks.Count -eq 0 -or $parts.Count -eq 0) { throw 'no disk shown' }
+  $numbers = @($disks | Where-Object { $_.BusType -eq 7 } | ForEach-Object { $_.Number })
+  $usb = @($parts | Where-Object { $numbers -contains $_.DiskNumber } | ForEach-Object { '' + $_.DriveLetter + ':' })
+  $way = 'storage'
+} catch { $problem = 'storage: ' + $_.Exception.Message }
+if (-not $way) {
+  try {
+    $seen = 0
+    foreach ($disk in @(Get-CimInstance Win32_DiskDrive)) {
+      $letters = @(Get-CimAssociatedInstance -InputObject $disk -ResultClassName Win32_DiskPartition | ForEach-Object { Get-CimAssociatedInstance -InputObject $_ -ResultClassName Win32_LogicalDisk } | ForEach-Object { $_.DeviceID })
+      $seen += $letters.Count
+      if ($disk.InterfaceType -eq 'USB' -or $disk.PNPDeviceID -like 'USB*') { $usb += $letters }
+    }
+    if ($seen -eq 0) { throw 'no disk shown' }
+    $way = 'drives'
+  } catch { $problem += '; drives: ' + $_.Exception.Message }
+}
+$list = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2 OR DriveType=3' | Select-Object DeviceID, VolumeName, FreeSpace, DriveType)
+@{ usb = @($usb); way = $way; problem = $problem; system = $env:SystemDrive; list = $list } | ConvertTo-Json -Compress -Depth 4`;
 
 /** The request comes from the server computer itself (only there is the USB key). */
 export function isServerAddress(ip: string | null | undefined): boolean {
@@ -83,7 +139,10 @@ export class UsbService {
     return state;
   }
 
-  /** USB keys plugged into the server (Windows: removable drives). Tests use a folder. */
+  /** Said once, not every minute. */
+  private diskWarning = "";
+
+  /** USB keys and external disks plugged into the server. Tests use a folder. */
   async drives(): Promise<UsbStateDto["drives"]> {
     const testDir = this.backups.config?.usbTestDir;
     if (testDir) {
@@ -94,14 +153,14 @@ export class UsbService {
     try {
       const { stdout } = await exec(
         "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | Select-Object DeviceID,VolumeName,FreeSpace | ConvertTo-Json -Compress"],
+        ["-NoProfile", "-NonInteractive", "-Command", DISKS_SCRIPT],
         { timeout: 20_000, windowsHide: true },
       );
-      const raw = stdout.trim() ? (JSON.parse(stdout) as unknown) : [];
-      const list = (Array.isArray(raw) ? raw : [raw]) as { DeviceID?: string; VolumeName?: string | null; FreeSpace?: number | null }[];
-      return list
-        .filter((d) => typeof d.DeviceID === "string" && /^[A-Z]:$/.test(d.DeviceID) && (d.FreeSpace ?? 0) > 0)
-        .map((d) => ({ drive: d.DeviceID as string, label: d.VolumeName ?? "", freeBytes: Number(d.FreeSpace ?? 0) }));
+      const found = JSON.parse(stdout) as FoundDisks;
+      const warning = found.way ? "" : found.problem;
+      if (warning && warning !== this.diskWarning) this.logger.warn(`USB drives: external disks cannot be recognised: ${warning}`);
+      this.diskWarning = warning;
+      return usbDrives(found);
     } catch (error) {
       this.logger.warn(`USB drives: ${error instanceof Error ? error.message : String(error)}`);
       return [];
@@ -161,7 +220,8 @@ export class UsbService {
     try {
       mkdirSync(folder, { recursive: true });
       target = join(folder, taken.name);
-      copyFileSync(taken.path, target);
+      // A slow key: the server goes on answering the other computers meanwhile.
+      await copyFile(taken.path, target);
       if ((await sha256File(target)) !== taken.sha256) throw new Error("the copy on the key does not match");
       writeFingerprint(target, taken.sha256);
     } catch (error) {

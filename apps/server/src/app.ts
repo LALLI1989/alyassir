@@ -2,7 +2,7 @@ import "reflect-metadata";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import { Module, type DynamicModule } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD, NestFactory } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, NestFactory } from "@nestjs/core";
 import { JwtModule } from "@nestjs/jwt";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
 import type { Server as HttpServer } from "node:http";
@@ -45,6 +45,7 @@ import { HistoricalGuard } from "./historical/historical.guard";
 import { HistoricalService } from "./historical/historical.service";
 import { runInRequest } from "./common/clock";
 import { ErrorFilter } from "./common/error.filter";
+import { LongTaskInterceptor, LongTasks } from "./common/long-task";
 import type { ServerConfig } from "./config";
 import { CONTROLLERS } from "./controllers";
 import { DatabaseService } from "./database.service";
@@ -77,6 +78,8 @@ export class AppModule {
         // After the access guard (the user is known): the operation date of the request (SPEC 22).
         { provide: APP_GUARD, useClass: HistoricalGuard },
         { provide: APP_FILTER, useClass: ErrorFilter },
+        LongTasks,
+        { provide: APP_INTERCEPTOR, useClass: LongTaskInterceptor },
         AuditService,
         ClockService,
         AuthService,

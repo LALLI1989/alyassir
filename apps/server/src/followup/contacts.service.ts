@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { schema } from "@alyassir/db";
-import { renderTemplate, toWhatsappNumber } from "@alyassir/domain";
+import { renderTemplate, toWhatsappNumber, whatsappLink } from "@alyassir/domain";
 import { formatCents, type ContactDto, type TemplateDto, type TEMPLATE_CODES, type WhatsappLinkDto } from "@alyassir/shared";
 import { AuditService } from "../audit/audit.service";
 import type { AuthUser, RequestContext } from "../common/context";
@@ -214,6 +214,6 @@ export class ContactsService {
       createdBy: user.id,
     });
     this.realtime.notifyAll("contacts");
-    return { url: `https://wa.me/${phone}?text=${encodeURIComponent(m.text)}`, text: m.text, phone };
+    return { ...whatsappLink(phone, m.text), text: m.text, phone };
   }
 }

@@ -93,9 +93,11 @@ export interface ReportDto {
   summary: string | null;
   columns: ReportColumn[];
   rows: Record<string, string | number | null>[];
-  /** Sums of the money (and number) columns that have a total. */
+  /** Sums of the money (and number) columns that have a total, over every row even when truncated (01/01/2027). */
   totals: Record<string, number>;
+  /** Only the first REPORT_MAX_ROWS rows are in `rows`; `rowCount` counts them all. */
   truncated: boolean;
+  rowCount: number;
   generatedAt: string;
 }
 

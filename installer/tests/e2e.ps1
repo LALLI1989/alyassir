@@ -620,7 +620,9 @@ try {
   Check (Wait-Until { (Api "GET" "/api/backups" $null $token).body.drive.running -eq $true } 150) "the server sees that the Google Drive program is running"
   $fake | Stop-Process -Force
   Check ((Api "GET" "/api/backups/usb" $null $token 40).status -eq 200) "the server looks for USB keys"
-  Check (-not (Select-String -Path "$Data\logs\*.log" -SimpleMatch "USB drives:" -Quiet)) "Windows lets it look"
+  $refused = @(Select-String -Path "$Data\logs\*.log" -SimpleMatch "USB drives:" | ForEach-Object { $_.Line })
+  $refused | Select-Object -First 3 | ForEach-Object { Write-Host "  $_" }
+  Check ($refused.Count -eq 0) "Windows lets it look, external disks included"
   Api "PUT" "/api/backups/settings" @{ workDays = $set.workDays; workStart = $set.workStart; workEnd = $set.workEnd; usbTime = $set.usbTime; driveQuotaGb = $set.driveQuotaGb } $token | Out-Null
 
   Write-Host "`n=== 8. Restart (like turning the server computer off and on) ==="

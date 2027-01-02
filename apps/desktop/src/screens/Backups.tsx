@@ -277,7 +277,12 @@ function OwnChecks({ space, test }: { space: BackupSpaceDto | null; test: Restor
 export function Backups() {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const list = useQuery({ queryKey: ["backups"], queryFn: () => api<BackupsDto>("GET", "/api/backups") });
+  const list = useQuery({
+    queryKey: ["backups"],
+    queryFn: () => api<BackupsDto>("GET", "/api/backups"),
+    // A backup or a test restore at work: look again until it ends.
+    refetchInterval: (q) => (q.state.data?.running ? 5_000 : false),
+  });
   const usb = useUsb().data;
   const [folder, setFolder] = useState(false);
   const [restoring, setRestoring] = useState<BackupFileDto | null>(null);
@@ -293,7 +298,7 @@ export function Backups() {
       <PageHeader
         title={t("backups.title")}
         intro={t("backups.intro")}
-        actions={data?.enabled && <Button onClick={() => take.mutate()} disabled={take.isPending || data.dirProblem !== null}>{t("backups.takeNow")}</Button>}
+        actions={data?.enabled && <Button onClick={() => take.mutate()} disabled={take.isPending || data.running || data.dirProblem !== null}>{t("backups.takeNow")}</Button>}
       />
       {list.error && <ErrorMessage error={asClientError(list.error)} />}
       {data && !data.enabled && <Alert>{t("backups.disabled")}</Alert>}

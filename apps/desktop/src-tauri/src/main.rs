@@ -399,6 +399,10 @@ async fn access_token(shared: &Shared, force_refresh: bool) -> Result<(Server, S
     }
     let body = json!({ "refreshToken": tokens.refresh });
     let reply = server.send("POST", "/api/auth/refresh", Some(&body), &headers(None, false)).await.map_err(|_| "NETWORK")?;
+    // The server is there but cannot answer now (a restore, a restart...): the session is not over.
+    if reply.status >= 500 || reply.status == 429 {
+        return Err("NETWORK".into());
+    }
     if reply.status != 200 {
         session.tokens = None;
         let code = reply.body.get("code").and_then(|c| c.as_str()).unwrap_or("UNAUTHENTICATED").to_string();
@@ -422,6 +426,12 @@ async fn api_request(
     late_reason: Option<String>,
 ) -> Result<Value, Value> {
     let shared = state.inner().clone();
+    // The result of a long operation (owner decision 01/01/2027): asked without the session, which a restore may
+    // have replaced. Only this computer knows the id.
+    if method == "GET" && path.starts_with("/api/tasks/") {
+        let reply = server_for(&app)?.send("GET", &path, None, &headers(None, false)).await.map_err(link_error)?;
+        return if reply.status < 400 { Ok(reply.body) } else { Err(reply.body) };
+    }
     // Historical entry (Phase 7): the operation date chosen by the manager, and the reason of a late policy.
     let mut extra: Vec<(String, String)> = Vec::new();
     if let Some(day) = as_of {
@@ -476,6 +486,7 @@ async fn api_request(
                 refreshed = true;
                 match access_token(&shared, true).await {
                     Ok(_) => continue,
+                    Err(code) if code == "NETWORK" => return Err(json!({ "code": code })),
                     Err(code) => {
                         end_session(&app, &shared, &code).await;
                         return Err(json!({ "code": code }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { smsParts } from "@alyassir/shared";
-import { claimDateProblem, claimReopen, isInstalmentReminded, lastDeclarationDay, normalizeGatewayUrl, renderTemplate, toSmsNumber, toWhatsappNumber } from "./index";
+import { claimDateProblem, claimReopen, isInstalmentReminded, lastDeclarationDay, normalizeGatewayUrl, renderTemplate, toSmsNumber, toWhatsappNumber, whatsappLink } from "./index";
 
 const year = { startDate: "2026-01-01", endDate: "2026-12-31", validity: "active" as const, cancelledOn: null };
 
@@ -41,7 +41,17 @@ describe("WhatsApp (SPEC 18.4)", () => {
     expect(toWhatsappNumber("0522334455")).toBe("212522334455");
     expect(toWhatsappNumber("+33612345678")).toBe("33612345678");
     expect(toWhatsappNumber("0033612345678")).toBe("33612345678");
+    expect(toWhatsappNumber("0808123456")).toBe("212808123456");
     expect(toWhatsappNumber("12345")).toBeNull();
+  });
+  it("the link carries the message, fully encoded; too long for Windows: the conversation alone, the text is pasted", () => {
+    const short = whatsappLink("212612345678", "L'échéance (1 500,00 MAD) *demain* !");
+    expect(short.paste).toBe(false);
+    // The desktop app opens encoded links only.
+    expect(short.url).toMatch(/^https:\/\/wa\.me\/212612345678\?text=[A-Za-z0-9%._~-]+$/);
+    expect(decodeURIComponent(short.url.split("text=")[1] ?? "")).toBe("L'échéance (1 500,00 MAD) *demain* !");
+    expect(whatsappLink("212612345678", "a".repeat(1_500)).paste).toBe(false);
+    expect(whatsappLink("212612345678", "سلام ".repeat(100))).toEqual({ url: "https://wa.me/212612345678", paste: true });
   });
   it("fills the template; unknown names stay", () => {
     expect(renderTemplate("Bonjour {client}, police {policy}, reste {remaining} {x}", { client: "Said", policy: "POL-1", remaining: "1 500,00 MAD" })).toBe(
@@ -65,6 +75,7 @@ describe("SMS by the agency's phone (owner decision 08/12/2026)", () => {
     expect(toSmsNumber("+212 6 61 23 45 67")).toBe("+212661234567");
     expect(toSmsNumber("0522334455")).toBe("landline");
     expect(toSmsNumber("+212522334455")).toBe("landline");
+    expect(toSmsNumber("0808123456")).toBe("landline");
     expect(toSmsNumber("0033612345678")).toBe("+33612345678");
     expect(toSmsNumber("12")).toBeNull();
   });

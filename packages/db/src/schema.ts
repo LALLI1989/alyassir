@@ -828,6 +828,7 @@ export const smsMessages = pgTable("sms_messages", {
   language: text("language").$type<"ar" | "fr">(),
   origin: text("origin").$type<SmsOrigin>().notNull(),
   autoKey: text("auto_key"),
+  resendOf: uuid("resend_of"),
   channel: text("channel").$type<SmsChannel>().notNull().default("local"),
   state: text("state").$type<SmsState>().notNull(),
   error: text("error"),

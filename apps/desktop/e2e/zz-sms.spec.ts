@@ -29,6 +29,8 @@ const CLOUD_PASSWORD = "cloud-secret-9";
 const CLOUD_PORT = 4194;
 const received: { id: string; phone: string; text: string }[] = [];
 const cloudReceived: { id: string; phone: string; text: string; ttl?: number }[] = [];
+/** Numbers whose next message the phone cannot send. */
+const failing = new Set<string>();
 let server: Server;
 let cloud: Server;
 let address = "";
@@ -47,6 +49,7 @@ function fakePhone(user: string, password: string, base: string, into: { id: str
       if (req.method === "POST" && (req.url === `${base}/messages` || req.url === `${base}/message`)) {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: string; phoneNumbers: string[]; textMessage: { text: string }; ttl?: number };
         into.push({ id: body.id, phone: body.phoneNumbers[0] ?? "", text: body.textMessage.text, ...(body.ttl ? { ttl: body.ttl } : {}) });
+        if (failing.delete(body.phoneNumbers[0] ?? "")) return reply(202, { id: body.id, state: "Failed", recipients: [{ phoneNumber: body.phoneNumbers[0], state: "Failed", error: "RESULT_ERROR_NO_SERVICE" }] });
         return reply(202, { id: body.id, state: "Pending", recipients: [{ phoneNumber: body.phoneNumbers[0], state: "Pending" }] });
       }
       return reply(404, { message: "Not found" });
@@ -162,4 +165,31 @@ test("the manager sets up the agency's phone, sends a test, then a renewal remin
   expect(cloudReceived.at(-1)).toMatchObject({ phone: "+212661998877", ttl: 86_400 });
   await card2.scrollIntoViewIfNeeded();
   await card2.screenshot({ path: `${OUT}42-sms-cloud.png` });
+});
+
+test("a failed SMS goes again by the manager's button (owner decision 01/01/2027)", async ({ page, request }) => {
+  const base = { "x-alyassir-client-version": APP_VERSION };
+  const token = (await (await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers: base })).json()).accessToken as string;
+  const auth = { ...base, authorization: `Bearer ${token}` };
+  const clients = (await (await request.get(`${API}/api/clients?pageSize=100&q=RAPPEL`, { headers: auth })).json()).items as { id: string; fullName: string }[];
+  const client = clients.find((c) => c.fullName === "Karima RAPPEL");
+  failing.add("+212661998877");
+  const made = await request.post(`${API}/api/contacts/sms`, { headers: auth, data: { clientId: client?.id, template: "renewal", language: "fr" } });
+  expect(made.status(), await made.text()).toBe(201);
+  expect((await made.json()).state).toBe("failed");
+
+  await signIn(page);
+  await page.getByRole("button", { name: ar.shell.settings, exact: true }).click();
+  const card = page.getByTestId("sms-settings");
+  const button = ar.sms.resend.replace("{{count}}", "1");
+  await card.getByRole("button", { name: button }).click();
+  const dialog = page.getByTestId("sms-resend");
+  await expect(dialog).toContainText(ar.sms.resendText.replace("{{count}}", "1"));
+  await page.screenshot({ path: `${OUT}53-sms-resend.png` });
+  await dialog.getByRole("button", { name: button }).click();
+  await expect(dialog).toContainText(ar.sms.resendDone.replace("{{sent}}", "1"));
+  expect(cloudReceived.at(-1)?.phone).toBe("+212661998877");
+  await dialog.getByRole("button", { name: ar.common.close }).click();
+  await expect(card.getByRole("button", { name: button })).toHaveCount(0);
+  await expect(card.getByTestId("sms-messages")).toContainText(ar.sms.resent);
 });

@@ -163,6 +163,17 @@ describe("contact log and WhatsApp (SPEC 18.3, 18.4)", () => {
     expect((await t.call("PUT", "/api/contacts/templates/renewal", { token: emp, body: { version: renewal.version, bodyAr: "x", bodyFr: "y" } })).status).toBe(403);
     const res = await t.call("PUT", "/api/contacts/templates/renewal", { token: manager, body: { version: renewal.version, bodyAr: "مرحبا {client}", bodyFr: "Bonjour {client}" } });
     expect(res.body.find((x: { code: string }) => x.code === "renewal").bodyFr).toBe("Bonjour {client}");
+    // A long text does not fit in a link (01/01/2027): the conversation alone, and the whole text to paste.
+    const { client, policy } = await insured();
+    const long = await t.call("PUT", "/api/contacts/templates/renewal", { token: manager, body: { version: renewal.version + 1, bodyAr: `{client} ${"نذكّركم بموعد التجديد. ".repeat(30)}`, bodyFr: "Bonjour {client}, c'est l'échéance (renouvellement) !" } });
+    expect(long.status).toBe(200);
+    const open = (language: string) => t.call("POST", "/api/contacts/whatsapp", { token: manager, body: { clientId: client, policyId: policy.id, template: "renewal", language } });
+    const pasted = await open("ar");
+    expect(pasted.body).toMatchObject({ url: "https://wa.me/212661234567", paste: true });
+    expect(pasted.body.text.length).toBeGreaterThan(600);
+    const whole = await open("fr");
+    expect(whole.body.paste).toBe(false);
+    expect(whole.body.url).toMatch(/^https:\/\/wa\.me\/212661234567\?text=[A-Za-z0-9%._~-]+$/);
   });
 });
 

@@ -19,6 +19,7 @@ import { UsbService } from "./backups/usb.service";
 import { Authenticated, ManagerOnly } from "./common/access";
 import { Ctx, CurrentUser, type AuthUser, type RequestContext } from "./common/context";
 import { ApiException } from "./common/errors";
+import { LongTask } from "./common/long-task";
 import { parse } from "./common/zod";
 
 const fileId = (id: string) => {
@@ -80,6 +81,7 @@ class BackupsController {
   }
 
   @ManagerOnly()
+  @LongTask("backup")
   @HttpCode(200)
   @Post()
   take(@Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
@@ -99,6 +101,7 @@ class BackupsController {
   }
 
   @ManagerOnly()
+  @LongTask("restore")
   @HttpCode(200)
   @Post(":id/restore")
   restore(@Param("id") id: string, @Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {
@@ -127,6 +130,7 @@ class UsbController {
 
   /** Any user at the server computer (owner decision 29/10/2026); checked by the service. */
   @Authenticated()
+  @LongTask("usb")
   @HttpCode(200)
   @Post("copy")
   copy(@Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser) {

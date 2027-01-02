@@ -48,15 +48,29 @@ export function claimReopen(from: string, to: string): boolean {
 }
 
 /**
- * Phone kept in local form (06…, 07…, 05…) becomes the international number of wa.me (212…);
+ * Phone kept in local form (06…, 07…, 05…, 08…) becomes the international number of wa.me (212…);
  * a number already written +XXX keeps its digits. Null when it cannot be a phone number.
  */
 export function toWhatsappNumber(phone: string): string | null {
   const p = phone.replace(/[\s.()-]/g, "");
-  if (/^0[5-7]\d{8}$/.test(p)) return `212${p.slice(1)}`;
+  if (/^0[5-8]\d{8}$/.test(p)) return `212${p.slice(1)}`;
   if (/^\+\d{8,15}$/.test(p)) return p.slice(1);
   if (/^00\d{8,15}$/.test(p)) return p.slice(2);
   return null;
+}
+
+/** Longest link Windows hands to the browser whole (its own limit is a little over 2 000 characters). */
+const LINK_MAX = 1_900;
+
+/**
+ * The wa.me link of a message. An Arabic letter takes 6 characters in a link, so a long message does not
+ * fit: the link then opens the conversation alone and the text is pasted there (owner decision 01/01/2027).
+ */
+export function whatsappLink(phone: string, text: string): { url: string; paste: boolean } {
+  // encodeURIComponent leaves ! ' ( ) * as they are; the desktop app accepts encoded links only.
+  const encoded = encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const url = `https://wa.me/${phone}?text=${encoded}`;
+  return url.length <= LINK_MAX ? { url, paste: false } : { url: `https://wa.me/${phone}`, paste: true };
 }
 
 /**

@@ -128,6 +128,11 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps chromium
           ../../tooling/ci-run.sh playwright pnpm exec playwright test
+      # What the page showed when a test stopped (test data only).
+      - name: The page of each failed test
+        if: failure()
+        working-directory: apps/desktop
+        run: for f in test-results/*/error-context.md; do [ -f "$f" ] && echo "== $f" && head -c 6000 "$f"; done; true
       # Screenshots of the real interface, published on the "screenshots" branch for the owner.
       - name: Publish screenshots
         if: ${{ success() && github.event_name == 'push' }}

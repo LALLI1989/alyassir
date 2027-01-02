@@ -207,6 +207,8 @@ describe("monthly USB copy (owner decision 29/10/2026)", () => {
   };
 
   it("reminder first: the first Friday at 13:00, blocking from the next working day", async () => {
+    // In January 2027 the month of the other tests is this one: start without its gate.
+    await ownerQuery(t.db, "DELETE FROM usb_backup_gates WHERE month = '2027-01'");
     await usb.refresh(atLocal("2027-01-01", "12:00"));
     expect((await ownerQuery(t.db, "SELECT 1 FROM usb_backup_gates WHERE month = '2027-01'")).rows).toHaveLength(0);
     expect(await usb.refresh(atLocal("2027-01-01", "13:05"))).toBe("remind");

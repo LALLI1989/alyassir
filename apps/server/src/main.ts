@@ -1,12 +1,20 @@
 import { pendingMigrations } from "@alyassir/db";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Pool } from "pg";
 import { createApp } from "./app";
+import { folderProblem } from "./backups/files";
 import { loadConfig } from "./config";
 import { markServerStarted } from "./setup/update-marker";
 
 async function main(): Promise<void> {
   const config = loadConfig();
+
+  // The server's account has few rights (01/01/2027): without its own folders there would be no backups, so
+  // it does not start, and an update that caused it goes back to the program before.
+  for (const dir of config.backup ? [config.backup.internalDir, dirname(config.backup.keyFile)] : []) {
+    const problem = folderProblem(dir);
+    if (problem) throw new Error(`Folder ${dir}: ${problem}`);
+  }
 
   // Migrations run only during setup / update on the server computer (SPEC 6.3).
   // The server refuses to start on a database that is not exactly up to date.
@@ -23,7 +31,7 @@ async function main(): Promise<void> {
   console.log(`Alyassir server listening on ${config.tls ? "https" : "http"}://${config.host}:${config.port}`);
   // During an update only: this new program works, so it is the one to keep (see update-marker.ts).
   try {
-    markServerStarted(join(__dirname, "..", ".."));
+    if (process.env.ALYASSIR_DATA_DIR) markServerStarted(join(__dirname, "..", ".."), process.env.ALYASSIR_DATA_DIR);
   } catch (error) {
     console.error("Update marker:", error instanceof Error ? error.message : String(error));
   }

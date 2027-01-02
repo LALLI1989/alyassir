@@ -53,6 +53,7 @@ import { MessagesService } from "./messages/messages.service";
 import { CorrectionsService } from "./corrections/corrections.service";
 import { RealtimeService } from "./realtime/realtime.service";
 import { SettingsService } from "./settings/settings.service";
+import { SERVER_PORT } from "./system/addresses";
 import { SystemService } from "./system/system.service";
 import { UsersService } from "./users/users.service";
 
@@ -66,6 +67,7 @@ export class AppModule {
       providers: [
         { provide: DatabaseService, useFactory: () => new DatabaseService(config.databaseUrl) },
         { provide: LOGIN_RATE_LIMIT, useValue: config.loginRateLimitPerMinute ?? 20 },
+        { provide: SERVER_PORT, useValue: config.port },
         { provide: BACKUP_CONFIG, useValue: config.backup ?? null },
         // The maintenance guard (restore, overdue USB copy) runs before the access guard.
         { provide: APP_GUARD, useClass: MaintenanceGuard },

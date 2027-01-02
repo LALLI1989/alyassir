@@ -1,6 +1,6 @@
 [package]
 name = "server-link"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "HTTPS and Socket.IO link to the Alyassir server, pinned by certificate fingerprint."
 
@@ -17,4 +17,4 @@ tokio-tungstenite = { version = "0.26", default-features = false, features = ["h
 url = "2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread"] }

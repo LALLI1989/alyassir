@@ -10,6 +10,7 @@ import type { ar as Texts } from "@alyassir/i18n";
 const load = (lang: string) =>
   JSON.parse(readFileSync(new URL(`../../../packages/i18n/src/${lang}.json`, import.meta.url), "utf8")) as typeof Texts;
 const ar = load("ar");
+const APP_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const OUT = new URL("../screenshots/", import.meta.url).pathname;
 const API = "http://127.0.0.1:4199";
 
@@ -24,7 +25,7 @@ async function signIn(page: Page) {
 }
 
 test("searching the debts and the reminders", async ({ page, request }) => {
-  const base = { "x-alyassir-client-version": "0.1.0" };
+  const base = { "x-alyassir-client-version": APP_VERSION };
   const token = (await (await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers: base })).json()).accessToken as string;
   const auth = { ...base, authorization: `Bearer ${token}` };
   const catalog = await (await request.get(`${API}/api/insurance/catalog`, { headers: auth })).json();

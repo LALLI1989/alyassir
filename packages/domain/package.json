@@ -1,6 +1,6 @@
 {
   "name": "@alyassir/domain",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Pure business rules (no database). Server only: the desktop app must not import it.",
   "main": "dist/index.js",

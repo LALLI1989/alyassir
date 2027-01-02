@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { changePasswordSchema, type Language, type RecoveryCodeDto, type RecoveryStateDto } from "@alyassir/shared";
+import { changeManagerPasswordSchema, changePasswordSchema, type Language, type RecoveryCodeDto, type RecoveryStateDto } from "@alyassir/shared";
 import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, NativeSelect } from "@alyassir/ui";
 import { asClientError } from "../adapters";
 import { Field, PageHeader } from "../components/common";
@@ -91,7 +91,7 @@ export function Account() {
     event.preventDefault();
     change.reset();
     // Instant check with the same rules as the server.
-    const parsed = changePasswordSchema.safeParse({ currentPassword: current, newPassword: next });
+    const parsed = (isManager ? changeManagerPasswordSchema : changePasswordSchema).safeParse({ currentPassword: current, newPassword: next });
     const errors: Record<string, string> = {};
     if (!parsed.success) for (const i of parsed.error.issues) errors[i.path.join(".")] ??= i.message;
     if (next !== repeat) errors.repeat = "passwordsDiffer";
@@ -130,7 +130,7 @@ export function Account() {
             <Field id="current" label={t("account.currentPassword")} error={err("currentPassword")}>
               <Input id="current" type="password" dir="ltr" value={current} onChange={(e) => setCurrent(e.target.value)} />
             </Field>
-            <Field id="next" label={t("account.newPassword")} hint={t("users.passwordHint")} error={err("newPassword")}>
+            <Field id="next" label={t("account.newPassword")} hint={t(isManager ? "users.managerPasswordHint" : "users.passwordHint")} error={err("newPassword")}>
               <Input id="next" type="password" dir="ltr" value={next} onChange={(e) => setNext(e.target.value)} />
             </Field>
             <Field id="repeat" label={t("account.repeatPassword")} error={err("repeat")}>

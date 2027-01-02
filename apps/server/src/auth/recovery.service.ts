@@ -90,13 +90,12 @@ export class RecoveryService {
         .set({
           passwordHash: await hashPassword(input.newPassword),
           passwordChangedAt: now,
-          failedAttempts: 0,
-          lockedUntil: null,
           updatedAt: now,
           version: user.version + 1,
         })
         .where(eq(u.id, user.id));
       const code = await this.store(tx, user.id);
+      await this.auth.clearLocks(tx, user.id);
       await this.auth.revokeAll(tx, user.id, "recovered");
       await this.audit.record(tx, ctx, { action: "auth.recovered", entityType: "user", entityId: user.id, after: { way: "code" } }, user.id);
       await messageManager(this.messages, tx, "manager_recovered", { way: "code", device: ctx.device });

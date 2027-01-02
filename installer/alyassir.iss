@@ -46,6 +46,10 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 [CustomMessages]
 ar.AppTitle=وكالتي
 fr.AppTitle=Wakalati
+ar.OlderVersion=على هذا الحاسوب الإصدار %1، وهو أحدث من إصدار هذا المثبّت (%2).%n%nلم يتغيّر شيء. استعمل أحدث مثبّت.
+fr.OlderVersion=Ce poste a déjà la version %1, plus récente que celle de cet installateur (%2).%n%nRien n'a été modifié. Utilisez l'installateur le plus récent.
+ar.UserBecomesServer=هذا حاسوب مستخدم: برنامجه يتصل بخادم الوكالة. إن جعلته خادمًا فستصبح له بيانات منفصلة وفارغة، بعيدة عن بيانات الوكالة.%n%nهل تريد حقًا أن تجعله خادمًا؟ لتحديث البرنامج فقط، اختر «لا» ثم «حاسوب مستخدم».
+fr.UserBecomesServer=Ceci est un poste utilisateur : son programme se connecte au serveur de l'agence. Si vous en faites un serveur, il aura des données à part, vides, sans lien avec celles de l'agence.%n%nVoulez-vous vraiment en faire un serveur ? Pour une simple mise à jour, choisissez « Non » puis « Poste utilisateur ».
 ar.ModeTitle=نوع هذا الحاسوب
 ar.ModeDesc=هل هذا حاسوب خادم أم حاسوب مستخدم؟
 ar.ModeSub=اختر «حاسوب خادم» لجهاز واحد فقط في الوكالة. هو الذي يحفظ البيانات ويجب أن يبقى مشغّلًا طوال الدوام.
@@ -105,11 +109,11 @@ ar.AgencyDesc=اسم الوكالة وحساب المدير الأول
 ar.AgencySub=المدير هو صاحب كل الصلاحيات. احفظ كلمة المرور في مكان آمن: لا توجد استعادة عبر البريد.
 ar.AgencyName=اسم الوكالة:
 ar.ManagerUser=اسم مستخدم المدير (حروف لاتينية وأرقام، دون مسافات):
-ar.ManagerPass=كلمة مرور المدير (6 أحرف على الأقل):
+ar.ManagerPass=كلمة مرور المدير (10 أحرف على الأقل):
 ar.ManagerPass2=أعد كتابة كلمة المرور:
 ar.ErrAgency=اكتب اسم الوكالة.
 ar.ErrUser=اسم المستخدم: من 3 إلى 32 حرفًا لاتينيًا أو رقمًا أو . _ - دون مسافات.
-ar.ErrPass=كلمة المرور قصيرة: 6 أحرف على الأقل.
+ar.ErrPass=كلمة مرور المدير قصيرة: 10 أحرف على الأقل.
 ar.ErrPass2=كلمتا المرور غير متطابقتين.
 ar.BackupTitle=مجلد النسخ الاحتياطي
 ar.BackupDesc=مجلد على هذا الحاسوب يرفعه تطبيق Google Drive
@@ -188,11 +192,11 @@ fr.AgencyDesc=Nom de l'agence et compte du premier gérant
 fr.AgencySub=Le gérant a tous les droits. Conservez son mot de passe en lieu sûr : il n'y a pas de récupération par e-mail.
 fr.AgencyName=Nom de l'agence :
 fr.ManagerUser=Nom d'utilisateur du gérant (lettres latines et chiffres, sans espace) :
-fr.ManagerPass=Mot de passe du gérant (6 caractères au minimum) :
+fr.ManagerPass=Mot de passe du gérant (10 caractères au minimum) :
 fr.ManagerPass2=Répétez le mot de passe :
 fr.ErrAgency=Saisissez le nom de l'agence.
 fr.ErrUser=Nom d'utilisateur : de 3 à 32 lettres latines, chiffres ou . _ - sans espace.
-fr.ErrPass=Mot de passe trop court : 6 caractères au minimum.
+fr.ErrPass=Mot de passe du gérant trop court : 10 caractères au minimum.
 fr.ErrPass2=Les deux mots de passe ne correspondent pas.
 fr.BackupTitle=Dossier de sauvegarde
 fr.BackupDesc=Dossier de cet ordinateur envoyé par l'application Google Drive
@@ -256,6 +260,8 @@ var
   ProvisionRan: Boolean;
   ProvisionFailed: Boolean;
   IsUpgrade: Boolean;
+  { The program is here without a server: a computer of an employee. }
+  IsUserComputer: Boolean;
   UpgradeNeedsBootstrap: Boolean;
   UpgradeDataDir: String;
   ResultText: String;
@@ -285,6 +291,38 @@ begin
   if P = 0 then Exit;
   Result := Copy(Rest, 1, P - 1);
   StringChangeEx(Result, '\\', '\', True);
+end;
+
+{ The version installed on this computer, or ''. On a server, the one of its state file: it changes only when
+  an update has succeeded. }
+function InstalledVersion: String;
+var
+  State: AnsiString;
+begin
+  Result := '';
+  if LoadStringFromFile(StateFile, State) then
+    Result := JsonString(String(State), 'version')
+  else if not RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C7E2B0F-3B7A-4E5B-9C0D-8A1F4E2D9B31}_is1',
+    'DisplayVersion', Result) then
+    Result := '';
+end;
+
+{ Never an older program over a newer one (owner decision 01/01/2027): the older one does not know the data of
+  the newer. The same version again is allowed (a repair). Setup ends with exit code 1. }
+function InitializeSetup: Boolean;
+var
+  Here, This: Int64;
+  Installed: String;
+begin
+  Result := True;
+  Installed := InstalledVersion;
+  if Installed = '' then Exit;
+  if StrToVersion(Installed, Here) and StrToVersion('{#AppVersion}', This) and (ComparePackedVersion(This, Here) < 0) then
+  begin
+    Log('Refused: version ' + Installed + ' is installed, this one is {#AppVersion}');
+    SuppressibleMsgBox(FmtMessage(CustomMessage('OlderVersion'), [Installed, '{#AppVersion}']), mbError, MB_OK, IDOK);
+    Result := False;
+  end;
 end;
 
 function IsServerMode: Boolean;
@@ -414,7 +452,11 @@ begin
   ModePage.Add(CustomMessage('ModeServer'));
   ModePage.Add(CustomMessage('ModeUser'));
   ModePage.Add(CustomMessage('ModeRestore'));
-  Mode := Lowercase(ExpandConstant('{param:MODE|server}'));
+  IsUserComputer := (not IsUpgrade) and FileExists(ExpandConstant('{autopf}\Alyassir\desktop\Alyassir.exe'));
+  Mode := Lowercase(ExpandConstant('{param:MODE|}'));
+  { An update of an employee's computer stays what it is, unless somebody says otherwise. }
+  if (Mode = '') and IsUserComputer then
+    Mode := 'user';
   ModePage.Values[0] := (Mode <> 'user') and (Mode <> 'restore');
   ModePage.Values[1] := (Mode = 'user');
   ModePage.Values[2] := (Mode = 'restore');
@@ -496,7 +538,7 @@ begin
     SuppressibleMsgBox(CustomMessage('ErrAgency'), mbError, MB_OK, IDOK)
   else if not ValidUsername(Trim(AgencyPage.Values[1])) then
     SuppressibleMsgBox(CustomMessage('ErrUser'), mbError, MB_OK, IDOK)
-  else if Length(AgencyPage.Values[2]) < 6 then
+  else if Length(AgencyPage.Values[2]) < 10 then
     SuppressibleMsgBox(CustomMessage('ErrPass'), mbError, MB_OK, IDOK)
   else if AgencyPage.Values[2] <> AgencyPage.Values[3] then
     SuppressibleMsgBox(CustomMessage('ErrPass2'), mbError, MB_OK, IDOK)
@@ -509,6 +551,11 @@ var
   Port, Alt: Integer;
 begin
   Result := True;
+  if (CurPageID = ModePage.ID) and IsUserComputer and (not ModePage.Values[1]) and (not WizardSilent) then
+  begin
+    Result := MsgBox(CustomMessage('UserBecomesServer'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    if not Result then Exit;
+  end;
   if CurPageID = PortPage.ID then
   begin
     Port := StrToIntDef(Trim(PortPage.Values[0]), 0);
@@ -586,9 +633,16 @@ begin
   Result := UpdateDir + '\update-pending.json';
 end;
 
-function StartedFile: String;
+{ The new server answered. It writes this in its backup folder; before 1.0.0, next to the marker. }
+function UpdateStarted: Boolean;
 begin
-  Result := UpdateDir + '\update-started.txt';
+  Result := FileExists(UpgradeDataDir + '\backups\update-started.txt') or FileExists(UpdateDir + '\update-started.txt');
+end;
+
+procedure ForgetStarted;
+begin
+  DeleteFile(UpgradeDataDir + '\backups\update-started.txt');
+  DeleteFile(UpdateDir + '\update-started.txt');
 end;
 
 function ServerPart(I: Integer): String;
@@ -698,13 +752,13 @@ var
 begin
   Result := False;
   { An earlier update was cut before the new program ever worked: "*.prev" is the good program. }
-  Cut := FileExists(MarkerFile) and (not FileExists(StartedFile));
+  Cut := FileExists(MarkerFile) and (not UpdateStarted);
   if Cut then
     Log('An earlier update was cut: starting again from the program it had put aside')
   else
   begin
     DeleteFile(MarkerFile);
-    DeleteFile(StartedFile);
+    ForgetStarted;
   end;
   for I := 0 to 2 do
   begin
@@ -804,7 +858,7 @@ begin
   if FilesOk then
   begin
     DeleteFile(MarkerFile);
-    DeleteFile(StartedFile);
+    ForgetStarted;
   end;
   for I := 0 to 2 do
     RemoveFolder(ServerPart(I) + '.failed');

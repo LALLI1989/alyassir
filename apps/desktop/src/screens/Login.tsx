@@ -54,7 +54,7 @@ function RecoverManager({ onBack }: { onBack: () => void }) {
       <Field id="recoverCode" label={t("recovery.code")}>
         <Input id="recoverCode" dir="ltr" autoComplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} />
       </Field>
-      <Field id="recoverPassword" label={t("recovery.newPassword")}>
+      <Field id="recoverPassword" label={t("recovery.newPassword")} hint={t("users.managerPasswordHint")}>
         <Input id="recoverPassword" type="password" dir="ltr" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
       <Field id="recoverAgain" label={t("recovery.again")} error={mismatch ? t("recovery.mismatch") : undefined}>

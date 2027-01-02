@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { schema } from "@alyassir/db";
 import { sanitizeGrant } from "@alyassir/domain";
 import {
@@ -49,7 +49,7 @@ export class UsersService {
     @Inject(RealtimeService) private readonly realtime: RealtimeService,
   ) {}
 
-  private toDto(u: UserRow, codes: string[]): UserDto {
+  private toDto(u: UserRow, codes: string[], lockedUntil: Date | null = null): UserDto {
     return {
       id: u.id,
       username: u.username,
@@ -58,24 +58,40 @@ export class UsersService {
       isSupervisor: u.isSupervisor,
       isActive: u.isActive,
       language: u.language,
-      lockedUntil: u.lockedUntil && u.lockedUntil > new Date() ? u.lockedUntil.toISOString() : null,
+      lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
       permissions: [...codes].sort() as PermissionCode[],
       version: u.version,
       createdAt: u.createdAt.toISOString(),
     };
   }
 
+  /** Until when each account is locked on at least one computer. */
+  private async locks(userId?: string): Promise<Map<string, Date>> {
+    const l = schema.loginLocks;
+    const rows = await this.database.db
+      .select({ userId: l.userId, until: l.lockedUntil })
+      .from(l)
+      .where(and(gt(l.lockedUntil, new Date()), userId ? eq(l.userId, userId) : undefined))
+      .orderBy(asc(l.lockedUntil));
+    return new Map(rows.map((r) => [r.userId, r.until as Date]));
+  }
+
+  private async withLock(u: UserRow, codes: string[]): Promise<UserDto> {
+    return this.toDto(u, codes, (await this.locks(u.id)).get(u.id) ?? null);
+  }
+
   async list(): Promise<UserDto[]> {
     const db = this.database.db;
+    const locks = await this.locks();
     const rows = await db.select().from(schema.users).orderBy(asc(schema.users.createdAt));
     const grants = await db.select().from(schema.userPermissions);
-    return rows.map((u) => this.toDto(u, grants.filter((g) => g.userId === u.id).map((g) => g.code)));
+    return rows.map((u) => this.toDto(u, grants.filter((g) => g.userId === u.id).map((g) => g.code), locks.get(u.id) ?? null));
   }
 
   async get(id: string): Promise<UserDto> {
     const [u] = await this.database.db.select().from(schema.users).where(eq(schema.users.id, id));
     if (!u) throw new ApiException("NOT_FOUND");
-    return this.toDto(u, await this.auth.grantedCodes(this.database.db, id));
+    return this.withLock(u, await this.auth.grantedCodes(this.database.db, id));
   }
 
   /** Names for choosing message recipients: active users only, no details. */
@@ -161,7 +177,7 @@ export class UsersService {
     });
     this.realtime.notifyAll("users");
     this.realtime.notifyUsers([id], "me");
-    return this.toDto(result.after, result.afterCodes);
+    return this.withLock(result.after, result.afterCodes);
   }
 
   async setPermissions(ctx: RequestContext, id: string, input: SetPermissionsInput): Promise<UserDto> {
@@ -197,7 +213,7 @@ export class UsersService {
     });
     this.realtime.notifyAll("users");
     this.realtime.notifyUsers([id], "me");
-    return this.toDto(result.after, result.codes);
+    return this.withLock(result.after, result.codes);
   }
 
   async resetPassword(ctx: RequestContext, id: string, newPassword: string): Promise<void> {
@@ -207,8 +223,9 @@ export class UsersService {
       if (user.role === "manager") throw new ApiException("FORBIDDEN");
       await tx
         .update(schema.users)
-        .set({ passwordHash, passwordChangedAt: new Date(), failedAttempts: 0, lockedUntil: null, version: user.version + 1, updatedAt: new Date() })
+        .set({ passwordHash, passwordChangedAt: new Date(), version: user.version + 1, updatedAt: new Date() })
         .where(eq(schema.users.id, id));
+      await this.auth.clearLocks(tx, id);
       await this.auth.revokeAll(tx, id, "password_reset");
       await this.audit.record(tx, ctx, { action: "user.reset_password", entityType: "user", entityId: id });
     });
@@ -238,7 +255,7 @@ export class UsersService {
     });
     if (!active) this.realtime.disconnectUser(id);
     this.realtime.notifyAll("users");
-    return this.toDto(result.after, result.codes);
+    return this.withLock(result.after, result.codes);
   }
 
   async unlock(ctx: RequestContext, id: string): Promise<UserDto> {
@@ -246,15 +263,16 @@ export class UsersService {
       const before = await this.lockUser(tx, id);
       const [after] = await tx
         .update(schema.users)
-        .set({ failedAttempts: 0, lockedUntil: null, version: before.version + 1, updatedAt: new Date() })
+        .set({ version: before.version + 1, updatedAt: new Date() })
         .where(eq(schema.users.id, id))
         .returning();
       if (!after) throw new ApiException("INTERNAL");
+      await this.auth.clearLocks(tx, id);
       await this.audit.record(tx, ctx, { action: "user.unlock", entityType: "user", entityId: id });
       return { after, codes: await this.auth.grantedCodes(tx, id) };
     });
     this.realtime.notifyAll("users");
-    return this.toDto(result.after, result.codes);
+    return this.withLock(result.after, result.codes);
   }
 
   async setLanguage(ctx: RequestContext, user: AuthUser, language: Language): Promise<void> {

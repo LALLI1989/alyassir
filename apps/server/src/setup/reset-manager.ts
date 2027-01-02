@@ -5,7 +5,7 @@
  * the manager, ends his sessions and makes a new recovery code (shown once).
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@alyassir/shared";
+import { MANAGER_PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@alyassir/shared";
 import { hashPassword, newRecoveryCode } from "../auth/passwords";
 import { dbUrl, paths, readSecrets, stateFilePath, withClient, type ProvisionState } from "./common";
 
@@ -27,12 +27,13 @@ export async function resetManagerInDb(ownerUrl: string, password: string, windo
       const manager = m.rows[0];
       if (!manager) throw Object.assign(new Error("No manager"), { code: "E_NO_MANAGER" });
       await c.query(
-        `UPDATE users SET password_hash = $2, password_changed_at = now(), failed_attempts = 0, locked_until = NULL,
+        `UPDATE users SET password_hash = $2, password_changed_at = now(),
            recovery_code_hash = $3, recovery_created_at = now(), recovery_failed = 0, recovery_locked_until = NULL,
            updated_at = now(), version = version + 1
          WHERE id = $1`,
         [manager.id, passwordHash, recovery.hash],
       );
+      await c.query("UPDATE login_locks SET failed_attempts = 0, locked_until = NULL, updated_at = now() WHERE user_id = $1", [manager.id]);
       await c.query("UPDATE sessions SET revoked_at = now(), revoked_reason = 'recovered' WHERE user_id = $1 AND revoked_at IS NULL", [manager.id]);
       await c.query(
         `INSERT INTO audit_log (user_id, action, entity_type, entity_id, after, device)
@@ -71,7 +72,7 @@ export async function resetManager(o: { appDir: string; passwordFile: string; re
   };
   const stateFile = stateFilePath(o.appDir);
   if (!existsSync(stateFile)) return write({ ok: false, errorCode: "E_NOT_INSTALLED" });
-  if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) return write({ ok: false, errorCode: "E_PASSWORD" });
+  if (password.length < MANAGER_PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) return write({ ok: false, errorCode: "E_PASSWORD" });
   const state = JSON.parse(readFileSync(stateFile, "utf8")) as ProvisionState;
   const secrets = readSecrets(paths(o.appDir, state.dataDir).secretsFile);
   try {

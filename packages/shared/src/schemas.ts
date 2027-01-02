@@ -5,6 +5,7 @@
 import { z } from "zod";
 import {
   LANGUAGES,
+  MANAGER_PASSWORD_MIN_LENGTH,
   MAX_IDLE_MINUTES,
   MIN_IDLE_MINUTES,
   PASSWORD_MAX_LENGTH,
@@ -24,6 +25,10 @@ export const passwordSchema = z
   .string()
   .min(PASSWORD_MIN_LENGTH, "password_too_short")
   .max(PASSWORD_MAX_LENGTH, "too_long");
+export const managerPasswordSchema = z
+  .string()
+  .min(MANAGER_PASSWORD_MIN_LENGTH, "manager_password_too_short")
+  .max(PASSWORD_MAX_LENGTH, "too_long");
 export const languageSchema = z.enum(LANGUAGES);
 export const uuidSchema = z.string().uuid("invalid_id");
 export const versionSchema = z.number().int().min(1);
@@ -40,6 +45,8 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, "required").max(PASSWORD_MAX_LENGTH),
   newPassword: passwordSchema,
 });
+/** The same for the manager's own password. */
+export const changeManagerPasswordSchema = changePasswordSchema.extend({ newPassword: managerPasswordSchema });
 
 export const setLanguageSchema = z.object({ language: languageSchema });
 
@@ -139,7 +146,7 @@ export type AuditQuery = z.infer<typeof auditQuerySchema>;
 export const recoverManagerSchema = z.object({
   username: z.string().trim().min(1, "required").max(64),
   code: z.string().trim().min(1, "required").max(40),
-  newPassword: passwordSchema,
+  newPassword: managerPasswordSchema,
 });
 export type RecoverManagerInput = z.infer<typeof recoverManagerSchema>;
 

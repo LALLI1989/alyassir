@@ -10,6 +10,7 @@ import type { ar as Texts } from "@alyassir/i18n";
 const load = (lang: string) =>
   JSON.parse(readFileSync(new URL(`../../../packages/i18n/src/${lang}.json`, import.meta.url), "utf8")) as typeof Texts;
 const ar = load("ar");
+const APP_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const OUT = new URL("../screenshots/", import.meta.url).pathname;
 const API = "http://127.0.0.1:4199";
 
@@ -26,7 +27,7 @@ async function signIn(page: Page) {
 
 /** The data the quick entry needs (an insurance type, a client and a vehicle), through the API. */
 async function prepare(request: APIRequestContext) {
-  const headers = { "x-alyassir-client-version": "0.1.0", "x-alyassir-as-of": "2026-05-01" };
+  const headers = { "x-alyassir-client-version": APP_VERSION, "x-alyassir-as-of": "2026-05-01" };
   const login = await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers });
   const token = (await login.json()).accessToken as string;
   const auth = { ...headers, authorization: `Bearer ${token}` };
@@ -76,7 +77,7 @@ async function pageAuth(page: Page, headers: Record<string, string>): Promise<Re
 }
 
 test("Phase 8B: a day below zero shows at once in the yellow bar, until the opening balance is set", async ({ page, request }) => {
-  const headers = { "x-alyassir-client-version": "0.1.0", "x-alyassir-as-of": "2026-05-02" };
+  const headers = { "x-alyassir-client-version": APP_VERSION, "x-alyassir-as-of": "2026-05-02" };
   const login = await request.post(`${API}/api/auth/login`, { data: { username: "manager", password: "manager-pass" }, headers });
   const auth = { ...headers, authorization: `Bearer ${(await login.json()).accessToken as string}` };
   const cats = (await (await request.get(`${API}/api/expenses/categories`, { headers: auth })).json()) as { id: string }[];
@@ -116,7 +117,7 @@ test("all old entries are done: checklist, password and sentence, then live work
   await expect(page.getByText(ar.messages.events.historical_finished.intro)).toBeVisible();
   await expect(page.getByText(ar.messages.events.historical_finished.policies)).toBeVisible();
   // Nothing else unread for the manager (the later tests count the employee's message).
-  const headers = { "x-alyassir-client-version": "0.1.0" };
+  const headers = { "x-alyassir-client-version": APP_VERSION };
   const own = await pageAuth(page, headers);
   await expect
     .poll(async () => {

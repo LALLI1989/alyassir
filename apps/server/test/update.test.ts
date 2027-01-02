@@ -2,23 +2,28 @@
  * A failed or cut update goes back to the program and the data from before (owner decision
  * 28/12/2026). The Windows part (folders, services) is tested by installer/tests/e2e.ps1.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { prunePreUpdate } from "../src/backups/files";
 import { dumpDatabase } from "../src/backups/pg";
 import type { BackupConfig } from "../src/config";
 import { SetupLog } from "../src/setup/log";
 import { SetupError } from "../src/setup/steps";
 import { clearMarker, markServerStarted, markerPath, readMarker, startedPath, writeMarker } from "../src/setup/update-marker";
 import { undoChanges, usedSince } from "../src/setup/upgrade";
+import { serviceSid } from "../src/setup/windows";
 import { createTestDb, ownerQuery, testBackupConfig, type TestDb } from "./harness";
 
 const log = new SetupLog(null);
 let app = "";
+let data = "";
 beforeEach(() => {
   app = mkdtempSync(join(tmpdir(), "alyassir-update-"));
+  data = mkdtempSync(join(tmpdir(), "alyassir-data-"));
+  mkdirSync(join(data, "backups"));
 });
 
 describe("the marker of an update in progress", () => {
@@ -28,7 +33,7 @@ describe("the marker of an update in progress", () => {
     expect(readMarker(app)).toEqual({ backup: "b.dump", backupAt: "2026-12-28T10:00:00.000Z", db: "changing" });
     // The installer looks for this word before it calls the helper.
     expect(readFileSync(markerPath(app), "utf8")).toContain('"changing"');
-    clearMarker(app);
+    clearMarker(app, data);
     expect(readMarker(app)).toBeNull();
   });
 
@@ -39,14 +44,45 @@ describe("the marker of an update in progress", () => {
     }
   });
 
+  it("what a server before 1.0.0 wrote next to the marker is removed too", () => {
+    writeFileSync(join(app, "update-started.txt"), "x");
+    clearMarker(app, data);
+    expect(existsSync(join(app, "update-started.txt"))).toBe(false);
+  });
+
   it("the server says it started only during an update", () => {
-    markServerStarted(app);
-    expect(existsSync(startedPath(app))).toBe(false);
+    markServerStarted(app, data);
+    expect(existsSync(startedPath(data))).toBe(false);
     writeMarker(app, {});
-    markServerStarted(app);
-    expect(existsSync(startedPath(app))).toBe(true);
-    clearMarker(app);
-    expect(existsSync(startedPath(app))).toBe(false);
+    markServerStarted(app, data);
+    expect(existsSync(startedPath(data))).toBe(true);
+    clearMarker(app, data);
+    expect(existsSync(startedPath(data))).toBe(false);
+  });
+});
+
+describe("the backups taken before the updates", () => {
+  const dump = (name: string) => {
+    writeFileSync(join(data, "backups", name), "x");
+    writeFileSync(join(data, "backups", `${name}.sha256`), "x");
+  };
+
+  it("only the last five stay, and always the one of this update, whatever the clock says", () => {
+    const names = ["20260901", "20261001", "20261101", "20261201", "20261215", "20261228", "20270101"].map((d) => `pre-update-${d}-100000.dump`);
+    names.forEach(dump);
+    dump("alyassir-daily-2026-09-01.dump");
+    expect(prunePreUpdate(join(data, "backups"), join(data, "backups", names[0] as string))).toEqual([names[2], names[1]]);
+    const left = readdirSync(join(data, "backups")).filter((n) => n.startsWith("pre-update"));
+    expect(left.sort()).toEqual([names[0], ...names.slice(3)].flatMap((n) => [n, `${n}.sha256`]));
+    expect(existsSync(join(data, "backups", "alyassir-daily-2026-09-01.dump"))).toBe(true);
+    expect(prunePreUpdate(join(data, "backups"), null)).toEqual([]);
+  });
+});
+
+describe("the account of the server", () => {
+  it("has the number Windows computes from its name (the known one of TrustedInstaller)", () => {
+    expect(serviceSid("TrustedInstaller")).toBe("*S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+    expect(serviceSid("alyassirserver")).toBe(serviceSid("AlyassirServer"));
   });
 });
 
@@ -55,7 +91,7 @@ describe("the database and the service file go back", () => {
   let cfg: BackupConfig;
   let backup = "";
   let backupAt = "";
-  let p: { winswXml: string };
+  let p: { winswXml: string; dataDir: string };
 
   beforeAll(async () => {
     db = await createTestDb();
@@ -67,7 +103,7 @@ describe("the database and the service file go back", () => {
   });
   afterAll(() => db.drop());
   beforeEach(() => {
-    p = { winswXml: join(app, "AlyassirServer.xml") };
+    p = { winswXml: join(app, "AlyassirServer.xml"), dataDir: data };
     writeFileSync(p.winswXml, "new service file");
     writeFileSync(`${p.winswXml}.previous`, "old service file");
   });
@@ -78,12 +114,12 @@ describe("the database and the service file go back", () => {
   it("a half-applied update is undone; the server's account can still connect", async () => {
     await ownerQuery(db, "CREATE TABLE half_done (id int)");
     changing();
-    markServerStarted(app);
+    markServerStarted(app, data);
     expect(await undoChanges(log, app, p, cfg)).toBe(true);
     expect(await hasNewTable()).toBe(false);
     expect(readFileSync(p.winswXml, "utf8")).toBe("old service file");
     expect(readMarker(app)).toEqual({ backup, backupAt });
-    expect(existsSync(startedPath(app))).toBe(false);
+    expect(existsSync(startedPath(data))).toBe(false);
     const c = new Client({ connectionString: db.appUrl });
     await c.connect();
     expect((await c.query("SELECT count(*)::int AS n FROM users")).rows[0].n).toBe(1);

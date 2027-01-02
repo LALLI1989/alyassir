@@ -26,9 +26,12 @@ import {
   localUrl,
   logPostgresDiagnostics,
   logServiceTail,
+  openBackupFolder,
+  openFirewall,
   openRestoreFile,
   paths,
   pgReady,
+  protectFolders,
   readBootstrap,
   secret,
   serviceEnv,
@@ -44,7 +47,8 @@ import {
   type SetupResult,
 } from "./common";
 import { SetupError, runSteps, type Step } from "./steps";
-import { SID, currentUserSid, powershell, restrictAcl, run, serviceStatus, startService, stopService, waitFor } from "./windows";
+import { forgetStarted } from "./update-marker";
+import { SID, currentUserSid, ownAccount, powershell, restrictAcl, run, serviceStatus, setServiceAccount, startService, stopService, waitFor } from "./windows";
 import { SERVER_VERSION } from "../version";
 
 export {
@@ -135,7 +139,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
       code: "E_FOLDERS",
       run: () => {
         for (const d of [o.dataDir, p.pgData, p.certDir, p.serviceDir, p.secretDir, p.backupDir]) makeDir(d, createdDirs);
-        for (const d of [p.secretDir, p.certDir, p.serviceDir, p.backupDir]) restrictAcl(log, d);
+        protectFolders(log, p, false);
       },
       undo: () => {
         // Remove only what this setup created. The logs folder is kept for support.
@@ -154,7 +158,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
           const now = new Date().toISOString();
           writeBackupCode(p.backupKeyFile, { code: backupCode, createdAt: now, activeSince: now });
         }
-        writeSecrets(log, p.secretsFile, {
+        writeSecrets(p.secretsFile, {
           pgSuperuser: "postgres",
           pgSuperPassword,
           dbUser: DB_OWNER,
@@ -163,7 +167,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
           appPassword,
           jwtSecret,
           pfxPassphrase,
-        }, p.secretDir);
+        });
       },
     },
     {
@@ -187,7 +191,7 @@ export async function provision(o: ProvisionOptions): Promise<SetupResult> {
         appendFileSync(join(p.pgData, "postgresql.conf"), POSTGRES_CONF.replace(/\n/g, "\r\n"));
         // PostgreSQL runs as NETWORK SERVICE; ordinary Windows users get no access to the database files.
         run(log, "icacls.exe", [p.pgData, "/remove:g", `*${userSid}`, "/Q"], { code: "E_ACL" });
-        restrictAcl(log, p.pgData, [SID.networkService]);
+        restrictAcl(log, p.pgData, [{ sid: SID.networkService, rights: "F" }]);
       },
     },
     {
@@ -301,8 +305,11 @@ try {
           logDir: p.logDir,
           env: serviceEnv({ port: o.port, pfxPath: p.pfxPath, pfxPassphrase, appPassword, jwtSecret, pgBin: p.pgBin, dataDir: o.dataDir, secretsFile: p.secretsFile }),
         }));
-        restrictAcl(log, p.serviceDir);
         run(log, p.winswExe, ["install"], { code: "E_SERVICE_INSTALL" });
+        // Not LocalSystem, which owns the whole computer: the service's own account, with few rights.
+        setServiceAccount(log, API_SERVICE, ownAccount(API_SERVICE));
+        protectFolders(log, p);
+        if (bootstrap) openBackupFolder(log, bootstrap.backupDir);
       },
       undo: () => {
         stopService(log, API_SERVICE);
@@ -318,10 +325,7 @@ try {
     {
       name: "firewall",
       code: "E_FIREWALL",
-      run: () => {
-        run(log, "netsh.exe", ["advfirewall", "firewall", "add", "rule", `name=${rule}`, "dir=in", "action=allow",
-          "protocol=TCP", `localport=${o.port}`, "profile=private", "enable=yes"], { code: "E_FIREWALL" });
-      },
+      run: () => openFirewall(log, rule, o.port),
       undo: () => {
         run(log, "netsh.exe", ["advfirewall", "firewall", "delete", "rule", `name=${rule}`], { allowFail: true });
       },
@@ -375,5 +379,6 @@ export function unprovision(appDir: string): void {
   run(log, join(state.pgBin, "pg_ctl.exe"), ["unregister", "-N", state.pgService], { allowFail: true });
   run(log, "netsh.exe", ["advfirewall", "firewall", "delete", "rule", `name=${state.firewallRule}`], { allowFail: true });
   rmSync(file, { force: true });
+  forgetStarted(appDir, state.dataDir);
   log.info("Unprovision end");
 }

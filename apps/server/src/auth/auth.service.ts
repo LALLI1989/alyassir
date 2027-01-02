@@ -91,12 +91,16 @@ export class AuthService {
         await this.audit.record(tx, ctx, { action: "auth.login_failed", after: { username: input.username } }, null);
         return { error: "INVALID_CREDENTIALS" as const };
       }
-      if (isLocked(user, now)) {
-        return { error: "ACCOUNT_LOCKED" as const, lockedUntil: user.lockedUntil };
-      }
+      // Counted for this account on this computer only (owner decision 01/01/2027): somebody who mistypes
+      // elsewhere never locks the account here. The address of the connection, not the name the computer says.
+      const l = schema.loginLocks;
+      const ip = ctx.ip ?? "unknown";
+      const [lock] = await tx.select().from(l).where(and(eq(l.userId, user.id), eq(l.ip, ip)));
+      const counters = { failedAttempts: lock?.failedAttempts ?? 0, lockedUntil: lock?.lockedUntil ?? null };
+      if (isLocked(counters, now)) return { error: "ACCOUNT_LOCKED" as const, lockedUntil: counters.lockedUntil };
       if (!(await verifyPassword(user.passwordHash, input.password))) {
-        const next = afterFailedLogin(user, now);
-        await tx.update(u).set({ failedAttempts: next.failedAttempts, lockedUntil: next.lockedUntil }).where(eq(u.id, user.id));
+        const next = { ...afterFailedLogin(counters, now), device: ctx.device, updatedAt: now };
+        await tx.insert(l).values({ userId: user.id, ip, ...next }).onConflictDoUpdate({ target: [l.userId, l.ip], set: next });
         await this.audit.record(tx, ctx, { action: "auth.login_failed", entityType: "user", entityId: user.id }, user.id);
         if (next.lockedUntil) {
           await this.audit.record(tx, ctx, { action: "auth.locked", entityType: "user", entityId: user.id, after: { lockedUntil: next.lockedUntil } }, user.id);
@@ -106,7 +110,7 @@ export class AuthService {
       }
       if (!user.isActive) return { error: "ACCOUNT_DISABLED" as const };
 
-      await tx.update(u).set({ failedAttempts: 0, lockedUntil: null }).where(eq(u.id, user.id));
+      if (lock) await tx.update(l).set({ failedAttempts: 0, lockedUntil: null, updatedAt: now }).where(and(eq(l.userId, user.id), eq(l.ip, ip)));
       const refresh = newRefreshToken();
       const [session] = await tx
         .insert(schema.sessions)
@@ -247,6 +251,11 @@ export class AuthService {
         .where(and(eq(schema.sessions.userId, user.id), ne(schema.sessions.id, user.sessionId), isNull(schema.sessions.revokedAt)));
       await this.audit.record(tx, ctx, { action: "user.change_password", entityType: "user", entityId: user.id });
     });
+  }
+
+  /** Lets the account sign in again on every computer (a new password, or the manager's "unlock"). */
+  async clearLocks(tx: DbOrTx, userId: string): Promise<void> {
+    await tx.update(schema.loginLocks).set({ failedAttempts: 0, lockedUntil: null, updatedAt: new Date() }).where(eq(schema.loginLocks.userId, userId));
   }
 
   async revokeAll(tx: DbOrTx, userId: string, reason: string): Promise<void> {

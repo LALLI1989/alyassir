@@ -1,7 +1,7 @@
 # Only for exploring the app in GitHub Codespaces (in the cloud). Not used by the agency.
 services:
   app:
-    image: mcr.microsoft.com/devcontainers/javascript-node:22
+    image: mcr.microsoft.com/devcontainers/javascript-node:24
     command: sleep infinity
     volumes:
       - ..:/workspaces/alyassir:cached

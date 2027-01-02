@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { SetupLog } from "./log";
@@ -10,6 +11,23 @@ export const SID = {
   system: "*S-1-5-18",
   networkService: "*S-1-5-20",
 } as const;
+
+/** What an account may do in a folder: read and run, change, or everything. */
+export interface Grant {
+  sid: string;
+  rights: "RX" | "M" | "F";
+}
+
+/**
+ * Windows gives every service an account of its own ("NT SERVICE", then the service's name): no password,
+ * the rights of an ordinary user, and what it is granted by name. Its SID comes from the service's name
+ * alone, but icacls accepts it only once the service is installed.
+ */
+export function serviceSid(service: string): string {
+  const hash = createHash("sha1").update(Buffer.from(service.toUpperCase(), "utf16le")).digest();
+  return `*S-1-5-80-${[0, 4, 8, 12, 16].map((i) => hash.readUInt32LE(i)).join("-")}`;
+}
+export const ownAccount = (service: string): string => `NT SERVICE\\${service}`;
 
 export interface RunOptions {
   env?: NodeJS.ProcessEnv;
@@ -91,9 +109,26 @@ export function stopService(log: SetupLog, name: string): void {
   powershell(log, `Stop-Service -Name ${psQuote(name)} -Force -ErrorAction SilentlyContinue`, { allowFail: true });
 }
 
-/** Restrict a folder to Administrators + SYSTEM (+ extra SIDs), dropping inherited rights (e.g. Users). */
-export function restrictAcl(log: SetupLog, dir: string, extraSids: string[] = []): void {
-  const grants = [SID.administrators, SID.system, ...extraSids].flatMap((sid) => ["/grant:r", `${sid}:(OI)(CI)F`]);
+/** The account a service runs with ("LocalSystem", "NT SERVICE\\..."); "" when it cannot be read. */
+export function serviceAccount(log: SetupLog, name: string): string {
+  return powershell(log, `(Get-ItemProperty -LiteralPath ('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\' + ${psQuote(name)})).ObjectName`, { allowFail: true }).stdout.trim();
+}
+
+/** Takes effect at the next start of the service. No password: Windows manages these accounts. */
+export function setServiceAccount(log: SetupLog, name: string, account: string): void {
+  run(log, "sc.exe", ["config", name, "obj=", account], { code: "E_SERVICE_ACCOUNT" });
+}
+
+const aclArgs = (grants: Grant[]) => grants.flatMap((g) => ["/grant:r", `${g.sid}:(OI)(CI)${g.rights}`]);
+
+/** Gives an account rights in a folder and everything inside, leaving the rights of the others as they are. */
+export function grantAcl(log: SetupLog, dir: string, grant: Grant, options: RunOptions = {}): boolean {
+  return run(log, "icacls.exe", [dir, ...aclArgs([grant]), "/Q"], { code: "E_ACL", ...options }).status === 0;
+}
+
+/** Restrict a folder to Administrators + SYSTEM (+ others named), dropping inherited rights (e.g. Users). */
+export function restrictAcl(log: SetupLog, dir: string, others: Grant[] = []): void {
+  const grants = aclArgs([{ sid: SID.administrators, rights: "F" }, { sid: SID.system, rights: "F" }, ...others]);
   // Set the rights on the folder itself only...
   run(log, "icacls.exe", [dir, "/inheritance:r", ...grants, "/Q"], { code: "E_ACL" });
   // ...then make everything inside inherit exactly those rights (and drop any other explicit rights).

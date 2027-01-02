@@ -34,7 +34,7 @@ $form.MaximizeBox = $false
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 10)
 
 $intro = New-Object System.Windows.Forms.Label
-$intro.Text = "اكتب كلمة مرور جديدة للمدير (6 أحرف على الأقل). تُغلق كل جلساته ويُصنع رمز استعادة جديد.`nSaisissez un nouveau mot de passe pour le gérant (6 caractères au minimum). Ses sessions sont fermées et un nouveau code de récupération est créé."
+$intro.Text = "اكتب كلمة مرور جديدة للمدير (10 أحرف على الأقل). تُغلق كل جلساته ويُصنع رمز استعادة جديد.`nSaisissez un nouveau mot de passe pour le gérant (10 caractères au minimum). Ses sessions sont fermées et un nouveau code de récupération est créé."
 $intro.Location = New-Object System.Drawing.Point(16, 12)
 $intro.Size = New-Object System.Drawing.Size(520, 80)
 $form.Controls.Add($intro)
@@ -63,8 +63,8 @@ $form.Controls.Add($ok)
 $form.AcceptButton = $ok
 
 $ok.Add_Click({
-  if ($p1.Text.Length -lt 6) {
-    [System.Windows.Forms.MessageBox]::Show("كلمة المرور قصيرة: 6 أحرف على الأقل.`nMot de passe trop court : 6 caractères au minimum.", "Alyassir") | Out-Null
+  if ($p1.Text.Length -lt 10) {
+    [System.Windows.Forms.MessageBox]::Show("كلمة المرور قصيرة: 10 أحرف على الأقل.`nMot de passe trop court : 10 caractères au minimum.", "Alyassir") | Out-Null
     return
   }
   if ($p1.Text -ne $p2.Text) {

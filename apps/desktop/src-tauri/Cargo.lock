@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "alyassir-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3045,7 +3045,7 @@ dependencies = [
 
 [[package]]
 name = "server-link"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "futures-util",
  "reqwest 0.12.28",

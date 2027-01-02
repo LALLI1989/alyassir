@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   agencySettingsSchema,
   auditQuerySchema,
+  changeManagerPasswordSchema,
   changePasswordSchema,
   newRecoveryCodeSchema,
   recoverManagerSchema,
@@ -25,6 +26,7 @@ import {
   LEVELS,
   MODULES,
   SUPERVISOR_PERMISSIONS,
+  type ServerAddressesDto,
   type SystemInfoDto,
 } from "@alyassir/shared";
 import { AuditService } from "./audit/audit.service";
@@ -51,6 +53,7 @@ import { DatabaseService } from "./database.service";
 import { EditRequestsService } from "./edit-requests/edit-requests.service";
 import { MessagesService } from "./messages/messages.service";
 import { SettingsService } from "./settings/settings.service";
+import { SERVER_PORT, lanUrls } from "./system/addresses";
 import { SystemService } from "./system/system.service";
 import { UsersService } from "./users/users.service";
 import { SERVER_VERSION } from "./version";
@@ -63,6 +66,7 @@ export class SystemController {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(SystemService) private readonly system: SystemService,
     @Inject(ClockService) private readonly clock: ClockService,
+    @Inject(SERVER_PORT) private readonly port: number,
   ) {}
 
   /** Used by the installer and by the desktop app before signing in. */
@@ -84,6 +88,18 @@ export class SystemController {
   @Get("system/info")
   async info(): Promise<SystemInfoDto> {
     return { app: "alyassir", serverVersion: SERVER_VERSION, minClientVersion: await this.system.minClientVersion() };
+  }
+
+  /**
+   * The desktop app remembers these: when a new router changes the server's number, it finds the same server
+   * (same certificate) at another of its addresses, by itself (owner decision 01/01/2027).
+   */
+  @Authenticated()
+  @AllowedDuringUsbBlock()
+  @AllowedBeforeGoLive()
+  @Get("system/addresses")
+  addresses(): ServerAddressesDto {
+    return { urls: lanUrls(this.port) };
   }
 
   /** Every screen shows a red bar while the server's clock is doubtful (28/12/2026). */
@@ -199,7 +215,7 @@ export class MeController {
   @Post("password")
   @HttpCode(204)
   async password(@Body() body: unknown, @Ctx() ctx: RequestContext, @CurrentUser() user: AuthUser): Promise<void> {
-    const input = parse(changePasswordSchema, body);
+    const input = parse(user.role === "manager" ? changeManagerPasswordSchema : changePasswordSchema, body);
     await this.auth.changePassword(ctx, user, input.currentPassword, input.newPassword);
   }
 }

@@ -62,6 +62,7 @@ import { Remittance } from "./Remittance";
 import { Reports } from "./Reports";
 import { BackupBanner, UsbBanner, UsbBlockPage, useUsb } from "../components/backups";
 import { ClockBanner, useClock } from "../components/clock";
+import { VersionBanner } from "../components/version";
 import { Users } from "./Users";
 
 export type Page =
@@ -342,6 +343,7 @@ export function Shell() {
           </div>
         </header>
         {clock?.doubtful && <ClockBanner state={clock} />}
+        <VersionBanner />
         {historical && <HistoricalBar state={historical} day={operationDay} onDay={setOperationDay} onChecklist={() => setPage({ kind: "historical" })} />}
         <BackupBanner onOpen={() => setPage({ kind: "backups" })} />
         {usb?.state === "remind" && <UsbBanner state={usb} />}

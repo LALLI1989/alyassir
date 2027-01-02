@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ar } from "@alyassir/i18n";
+import { APP_VERSION } from "@alyassir/shared";
 import { businessDayBound, dayOf, formatDateTime, formatMonth, previousMonth } from "./lib/format";
 
 function files(dir: string): string[] {
@@ -71,6 +72,26 @@ describe("interface quality", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("version", () => {
+  const ROOT = join(__dirname, "..", "..", "..");
+  const text = (...path: string[]) => readFileSync(join(ROOT, ...path), "utf8");
+
+  it("the server, the desktop app and the installer carry one and the same version", () => {
+    const found: Record<string, string | undefined> = {};
+    const packages = [
+      ...readdirSync(join(ROOT, "packages")).map((p) => ["packages", p, "package.json"]),
+      ["apps", "server", "package.json"],
+      ["apps", "desktop", "package.json"],
+      ["apps", "desktop", "src-tauri", "tauri.conf.json"],
+    ];
+    for (const p of packages) found[p.join("/")] = (JSON.parse(text(...p)) as { version?: string }).version;
+    for (const p of [["Cargo.toml"], ["crates", "server-link", "Cargo.toml"]]) {
+      found[p.join("/")] = /^version = "([^"]+)"/m.exec(text("apps", "desktop", "src-tauri", ...p))?.[1];
+    }
+    for (const [file, version] of Object.entries(found)) expect(version, file).toBe(APP_VERSION);
   });
 });
 

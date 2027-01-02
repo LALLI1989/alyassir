@@ -142,18 +142,18 @@ describe("installer data file (agency and first manager)", () => {
 
   it("reads Arabic text and a password with '=' and spaces, then deletes the file", () => {
     const dir = mkdtempSync(join(tmpdir(), "backup-"));
-    const f = file(`﻿agencyName=وكالة اليسير للتأمين\r\nmanagerUsername=gerant\r\nmanagerPassword= a=b c \r\nlanguage=fr\r\nbackupDir=${dir}\r\n`);
+    const f = file(`﻿agencyName=وكالة اليسير للتأمين\r\nmanagerUsername=gerant\r\nmanagerPassword= a=b c 2027 \r\nlanguage=fr\r\nbackupDir=${dir}\r\n`);
     const b = readBootstrap(f);
-    expect(b).toEqual({ agencyName: "وكالة اليسير للتأمين", managerUsername: "gerant", managerPassword: " a=b c ", language: "fr", backupDir: dir });
+    expect(b).toEqual({ agencyName: "وكالة اليسير للتأمين", managerUsername: "gerant", managerPassword: " a=b c 2027 ", language: "fr", backupDir: dir });
     expect(existsSync(f)).toBe(false);
   });
 
   it("refuses a short password or a missing backup folder (and still deletes the file)", () => {
     const dir = mkdtempSync(join(tmpdir(), "backup-"));
-    const short = file(`agencyName=A\nmanagerUsername=gerant\nmanagerPassword=12345\nbackupDir=${dir}\n`);
+    const short = file(`agencyName=A\nmanagerUsername=gerant\nmanagerPassword=123456789\nbackupDir=${dir}\n`);
     expect(() => readBootstrap(short)).toThrow(/too short/);
     expect(existsSync(short)).toBe(false);
-    const noDir = file(`agencyName=A\nmanagerUsername=gerant\nmanagerPassword=123456\nbackupDir=${join(dir, "missing")}\n`);
+    const noDir = file(`agencyName=A\nmanagerUsername=gerant\nmanagerPassword=1234567890\nbackupDir=${join(dir, "missing")}\n`);
     expect(() => readBootstrap(noDir)).toThrow(/Backup folder/);
   });
 
